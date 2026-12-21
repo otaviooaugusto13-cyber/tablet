@@ -3,7 +3,7 @@
  * - Só mexe em GET do próprio site e NUNCA em /api/ (dados reais do agente não podem vir de cache).
  * - Para publicar uma nova versão: aumente VERSION.
  */
-const VERSION = 'cc-v5.0.0';
+const VERSION = 'cc-v5.1.0';
 const SHELL = [
   './', 'index.html', 'jarvis-voz.html', 'legado.html', 'manifest.json',
   'css/command.css', 'css/hud.css', 'css/style.css',
