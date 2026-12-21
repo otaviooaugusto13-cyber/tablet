@@ -299,3 +299,6 @@
   .freasons li.warn{color:#ffcb6b;background:rgba(224,179,65,.08)}.freasons li.crit{color:#ff8b97;background:rgba(255,77,94,.09)}
   .fempty{padding:22px;color:var(--muted);grid-column:1/-1}
   .fleetfeed{min-height:150px}
+
+/* tema azul/prata */
+:root{--bg:#070a11;--card:#121927;--text:#e8edf5;--muted:#a3b0c4;--accent:#8db3e8;--glow:transparent;--ok:#72cfa6;--neon:#8db3e8;--tint:141,179,232}

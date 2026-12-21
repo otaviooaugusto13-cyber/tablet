@@ -1,4 +1,4 @@
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, Response, jsonify, request
 
 from ..ctx import get_ctx
 
@@ -36,3 +36,18 @@ def status():
 @bp.post("/api/presence/reset")
 def reset():
     return jsonify(get_ctx().presence.reset())
+
+
+@bp.post("/api/presence/away")
+def away():
+    return jsonify(get_ctx().presence.away())
+
+
+@bp.post("/api/presence/test")
+def test_arrival():
+    return jsonify(get_ctx().presence.test_arrival())
+
+
+@bp.get("/api/presence/door-state")
+def door_state():                                   # fauxmo consulta aqui: o sensor está sempre "desligado"
+    return Response("off", mimetype="text/plain")

@@ -247,3 +247,6 @@ code{font:13px ui-monospace,Consolas,monospace;background:var(--bg);border:1px s
   .sw::after,.toast{transition:none}
 }
 
+
+/* tema azul/prata */
+:root{--bg:#070a11;--panel:#121927;--panel2:#1a2335;--line:#263249;--line2:#3a4a68;--text:#e8edf5;--muted:#a3b0c4;--ice:#dbe4f2;--ice2:#8db3e8;--core:#8db3e8;--core-hi:#dbe4f2}

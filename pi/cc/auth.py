@@ -19,6 +19,7 @@ HOOK_EXACT = {
     ("POST", "/api/notificacao"), ("POST", "/api/notificacao/clear"),
     ("POST", "/api/pc/wake"), ("POST", "/api/pc/shutdown"), ("POST", "/api/tablet/tela"),
     ("POST", "/api/presence/wifi"), ("POST", "/api/presence/door"),
+    ("POST", "/api/presence/away"), ("GET", "/api/presence/door-state"),
 }
 PUBLIC_API = {"/api/health"}
 FAIL_LIMIT, FAIL_WINDOW = 15, 60

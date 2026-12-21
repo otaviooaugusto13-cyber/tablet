@@ -15,7 +15,9 @@ def bom_dia():
 @bp.post("/rotina/cheguei")
 def cheguei():
     get_ctx().presence.mark_home()
-    return jsonify(routines.rotina_cheguei(get_ctx()))
+    res = routines.rotina_cheguei(get_ctx())
+    get_ctx().presence.record(res)
+    return jsonify(res)
 
 
 @bp.post("/api/protocolos/<nome>")

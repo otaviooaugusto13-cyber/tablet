@@ -20,6 +20,11 @@
         },
         {
           "name": "porta do quarto",
+          "use_fake_state": false,
+          "state_cmd": "http://127.0.0.1:5055/api/presence/door-state",
+          "state_method": "GET",
+          "state_response_on": "on",
+          "state_response_off": "off",
           "port": 52001,
           "method": "POST",
           "on_cmd": "http://127.0.0.1:5055/api/presence/door",

@@ -26,9 +26,10 @@ class Presence:
         self.path = cfg.data_dir / "presence.json"
         self._lock = threading.RLock()
         self._timers: dict = {}
-        self._door_pending = False
         # 1ª execução começa EM_CASA: instalar o recurso não deve disparar o briefing
-        self.d = {"estado": EM_CASA, "desde": time.time(), "wifi": None, "wifi_lost_at": None, "window_until": None}
+        self.d = {"estado": EM_CASA, "desde": time.time(), "wifi": None, "wifi_lost_at": None, "window_until": None,
+                  "trigger": None, "last_event": None, "chegada": None, "door_at": None, "seen_at": None}
+        self._trig = "timeout"
         try:
             saved = json.loads(self.path.read_text(encoding="utf-8"))
             if saved.get("estado") in (AUSENTE, AGUARDANDO_PORTA, EM_CASA):
@@ -36,6 +37,7 @@ class Presence:
         except (OSError, ValueError, AttributeError):
             pass
         self._rearm()
+        self._watch()
 
     # ------------------------------------------------------------ interno
     def _save(self) -> None:
@@ -69,7 +71,7 @@ class Presence:
         """Chamar sempre com o lock."""
         if estado != self.d["estado"]:
             log.info("presença: %s → %s (%s)", self.d["estado"], estado, motivo)
-            self.d.update(estado=estado, desde=time.time())
+            self.d.update(estado=estado, desde=time.time(), trigger=self._trig)
         if estado != AGUARDANDO_PORTA:
             self.d["window_until"] = None
             self._cancel("window")
@@ -79,11 +81,57 @@ class Presence:
         ip = self.cfg.phone_local_ip
         return bool(ip) and netutil.ping(ip)["ok"]
 
+    def _event(self, trigger: str) -> None:
+        self._trig = trigger
+        self.d["last_event"] = {"trigger": trigger, "ts": time.time()}
+
+    def record(self, res: dict) -> None:
+        """Guarda o resultado REAL de cada etapa do protocolo."""
+        passos = list((res.get("protocolo") or {}).get("passos") or [])
+        a = res.get("alexa") or {}
+        passos.append({"passo": "Briefing na Alexa", "ok": bool(a.get("enviado")),
+                       "pulado": str(a.get("motivo", "")).startswith("AGUARDANDO"),
+                       "detalhe": a.get("motivo") or ("aceito pelo Voice Monkey" if a.get("enviado") else "sem resultado")})
+        with self._lock:
+            self.d["chegada"] = {"ts": time.time(), "status": "concluida", "etapas": passos}
+            self._save()
+
     def _run_arrival(self) -> None:
+        with self._lock:
+            self.d["chegada"] = {"ts": time.time(), "status": "executando", "etapas": []}
         try:
-            self.on_arrive()
-        except Exception:                                            # noqa: BLE001
+            res = self.on_arrive()
+            self.record(res if isinstance(res, dict) else {})
+        except Exception as e:                                       # noqa: BLE001
             log.exception("falha na rotina de chegada")
+            with self._lock:
+                self.d["chegada"] = {"ts": time.time(), "status": f"erro: {type(e).__name__}", "etapas": []}
+                self._save()
+
+    # ---- recuperação de EM_CASA preso: só age se a Pi já viu o celular neste IP
+    def _watch(self) -> None:
+        if self.cfg.phone_local_ip and self.cfg.stale_timeout_s:
+            self._timer("watch", 180, self._watch_tick)
+
+    def _phone_present(self) -> bool:
+        if self._phone_pings():
+            return True
+        code, out = netutil.run(["ip", "neigh", "show", self.cfg.phone_local_ip], timeout=3)
+        return code == 0 and any(s in out for s in ("REACHABLE", "DELAY"))   # Android em repouso responde ARP
+
+    def _watch_tick(self) -> None:
+        try:
+            alive, now = self._phone_present(), time.time()
+            with self._lock:
+                if alive:
+                    self.d["seen_at"] = now
+                elif self.d["estado"] == EM_CASA and self.d["seen_at"] and \
+                        now - max(self.d["seen_at"], self.d["desde"]) >= self.cfg.stale_timeout_s:
+                    self._trig = "timeout"
+                    self.d.update(wifi="disconnected", wifi_lost_at=None)
+                    self._set(AUSENTE, "celular sumiu da rede (webhook de saída perdido)")
+        finally:
+            self._watch()
 
     def _arrive(self, motivo: str) -> None:
         """Chamar com o lock: muda o estado ANTES de disparar, então só um evento consegue disparar."""
@@ -96,6 +144,7 @@ class Presence:
             if self.d["wifi_lost_at"] != lost_at:                    # reconectou nesse meio tempo
                 return
             self.d["wifi_lost_at"] = None
+            self._trig = "timeout"
             if alive:
                 self.d["wifi"] = "connected"
                 self._save()
@@ -106,39 +155,39 @@ class Presence:
     def _window_expired(self, until: float) -> None:
         with self._lock:
             if self.d["estado"] == AGUARDANDO_PORTA and self.d["window_until"] == until:
+                self._trig = "timeout"
                 self._set(EM_CASA, "janela da porta expirou sem evento; sem briefing")
 
     def _door_check(self) -> None:
-        time.sleep(DOOR_GRACE_S)
         alive = self._phone_pings()
         with self._lock:
-            if not self._door_pending:                               # reset manual no meio da espera
-                return
-            self._door_pending = False
-            # AGUARDANDO_PORTA: o Wi-Fi conectou DURANTE os 10 s, depois de a porta já ter aberto
-            if self.d["estado"] != EM_CASA and (alive or self.d["wifi"] == "connected"):
-                self.d.update(wifi="connected", wifi_lost_at=None)
-                self._cancel("absence")
-                self._arrive("porta aberta + celular na rede")
+            if self.d["estado"] == AUSENTE and self.d["door_at"] and alive:
+                self._trig = "door_open"
+                self.d.update(wifi="connected", wifi_lost_at=None, door_at=None)
+                self._arrive("porta aberta + ping no celular")
 
     # ------------------------------------------------------------ eventos
     def wifi(self, status: str) -> dict:
         with self._lock:
             if status == "disconnected":
+                self._event("wifi_disconnect")
                 self.d["wifi"] = status
-                # eventos repetidos não reiniciam a contagem
                 if self.d["estado"] != AUSENTE and not self.d["wifi_lost_at"]:
-                    self.d["wifi_lost_at"] = time.time()
+                    self.d["wifi_lost_at"] = time.time()     # repetições não reiniciam a contagem
                     self._rearm()
                 self._save()
                 return self.status(acao="ausencia_contando" if self.d["wifi_lost_at"] else "ignorado")
+            self._event("wifi_connect")
             self.d.update(wifi=status, wifi_lost_at=None)
             self._cancel("absence")
             if self.d["estado"] != AUSENTE:
                 self._save()
                 return self.status(acao="ignorado")
-            if not self.cfg.use_door_sensor:
-                self._arrive("Wi-Fi reconectou")
+            door_at, self.d["door_at"] = self.d["door_at"], None
+            self._cancel("door")
+            early = bool(door_at) and time.time() - door_at <= self.cfg.door_buffer_s
+            if not self.cfg.use_door_sensor or early:        # porta abriu antes do webhook: não perde
+                self._arrive("Wi-Fi reconectou" + (" logo após a porta" if early else ""))
                 return self.status(acao="chegada_disparada")
             until = self.d["window_until"] = time.time() + self.cfg.door_window_s
             self._set(AGUARDANDO_PORTA, "Wi-Fi reconectou")
@@ -146,38 +195,53 @@ class Presence:
             return self.status(acao="aguardando_porta")
 
     def door(self) -> dict:
+        """Pulso: cada chamada é uma abertura, não há estado 'ligado' para desfazer."""
         with self._lock:
-            estado = self.d["estado"]
+            self._event("door_open")
+            estado, acao = self.d["estado"], "ignorado"
             if estado == AGUARDANDO_PORTA and time.time() <= (self.d["window_until"] or 0):
                 self._arrive("porta aberta")
-                return self.status(acao="chegada_disparada")
-            if estado == AUSENTE:
-                if not self._door_pending:
-                    self._door_pending = True
-                    threading.Thread(target=self._door_check, daemon=True).start()
-                return self.status(acao="verificando_wifi")
-            return self.status(acao="ignorado")
+                acao = "chegada_disparada"
+            elif estado == AUSENTE:
+                self.d["door_at"] = time.time()
+                self._timer("door", min(DOOR_GRACE_S, self.cfg.door_buffer_s), self._door_check)
+                acao = "verificando_wifi"
+            self._save()
+            return self.status(acao=acao)
+
+    def _force(self, estado: str, motivo: str) -> None:
+        self._event("manual")
+        self.d.update(wifi_lost_at=None, door_at=None)
+        self._cancel("absence"); self._cancel("door")
+        self._set(estado, motivo)
 
     def mark_home(self) -> None:
-        """/rotina/cheguei chamada à mão: evita um segundo briefing logo depois."""
         with self._lock:
-            self.d["wifi_lost_at"] = None
-            self._door_pending = False
-            self._cancel("absence")
-            self._set(EM_CASA, "rotina manual")
+            self._force(EM_CASA, "rotina manual")
 
     def reset(self) -> dict:
         with self._lock:
-            self.d.update(wifi=None, wifi_lost_at=None)
-            self._door_pending = False
-            self._cancel("absence")
-            self._set(AUSENTE, "reset manual")
+            self.d.update(wifi=None, chegada=None, seen_at=None)
+            self._force(EM_CASA, "reset")
             return self.status(acao="reset")
+
+    def away(self) -> dict:
+        with self._lock:
+            self.d["wifi"] = "disconnected"
+            self._force(AUSENTE, "botão Saí")
+            return self.status(acao="ausente")
+
+    def test_arrival(self) -> dict:
+        with self._lock:
+            self._event("manual")
+            self._arrive("teste de chegada")
+            return self.status(acao="chegada_disparada")
 
     def status(self, **extra) -> dict:
         with self._lock:
-            lost = self.d["wifi_lost_at"]
-            return {"ok": True, "estado": self.d["estado"], "desde": self.d["desde"], "wifi": self.d["wifi"],
-                    "use_door_sensor": self.cfg.use_door_sensor,
-                    "ausente_em": lost + self.cfg.absence_timeout_s if lost else None,
-                    "janela_ate": self.d["window_until"], **extra}
+            d, c = self.d, self.cfg
+            lost = d["wifi_lost_at"]
+            return {"ok": True, "estado": d["estado"], "desde": d["desde"], "gatilho": d["trigger"], "ultimo_evento": d["last_event"],
+                    "wifi": d["wifi"], "use_door_sensor": c.use_door_sensor, "alexa_configurada": bool(c.vm_token and c.vm_device),
+                    "ping_configurado": bool(c.phone_local_ip), "visto_em": d["seen_at"], "chegada": d["chegada"],
+                    "ausente_em": lost + c.absence_timeout_s if lost else None, "janela_ate": d["window_until"], **extra}

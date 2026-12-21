@@ -161,6 +161,8 @@ class Config:
         self.use_door_sensor = g("USE_DOOR_SENSOR", "false").lower() in ("1", "true", "yes", "sim")
         self.absence_timeout_s = i("ABSENCE_TIMEOUT_MINUTES", 10, 1, 1440) * 60
         self.door_window_s = i("DOOR_WINDOW_MINUTES", 5, 1, 60) * 60
+        self.door_buffer_s = i("DOOR_BUFFER_SECONDS", 45, 0, 300)
+        self.stale_timeout_s = i("STALE_TIMEOUT_MINUTES", 30, 0, 1440) * 60
         self.phone_local_ip = g("PHONE_LOCAL_IP")
         if self.phone_local_ip:
             try:

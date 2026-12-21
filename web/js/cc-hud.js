@@ -41,16 +41,19 @@
         tile('Neptune 3', 'printer', this.q.print, h('div', { style: { margin: '8px 0' } }, this.q.printBar), this.q.printSub),
         tile('Radar de segurança', 'sec', this.q.radar, this.q.radarSub)));
 
-      // ---- presença
-      this.pres = { estado: h('div', { class: 'big', text: dash }), sub: h('div', { class: 'sub' }) };
-      const reset = h('button', { class: 'btn sm', type: 'button', onclick: async (e) => {
-        await CC.act(e.currentTarget, () => CC.post('/api/presence/reset'), 'presença resetada: AUSENTE');
+      // ---- presença (destaque)
+      const el = this.pres = { estado: h('div', { class: 'pres-state', text: dash }), sub: h('div', { class: 'sub' }), steps: h('div', { class: 'steps' }) };
+      const bt = (text, path, ask) => h('button', { class: 'btn', type: 'button', text, onclick: async (e) => {
+        const b = e.currentTarget;
+        if (ask && !(await CC.confirm(ask))) return;
+        await CC.act(b, () => CC.post('/api/presence/' + path), text + ': enviado');
         loadPresence();
-      } }, 'Resetar (testar chegada)');
-      const presCard = h('div', { class: 'card s12' }, h('div', { class: 'ch' }, h('h2', { text: 'Presença' }), h('div', { class: 'sp' }), reset),
-        this.pres.estado, this.pres.sub);
-
-      root.append(h('div', { class: 'grid' }, piCard, protoCard, pcCard, tiles, presCard));
+      } });
+      const presCard = h('div', { class: 'card s12 pres' }, h('div', { class: 'ch' }, h('h2', { text: 'Presença' })), el.estado, el.sub, el.steps,
+        h('div', { class: 'row' }, bt('Saí (forçar ausente)', 'away'),
+          bt('Testar chegada', 'test', { title: 'Testar chegada', text: 'Executa o protocolo real: liga o PC, a tela e as luzes e chama a Alexa.', label: 'Executar' }),
+          bt('Reset', 'reset')));
+      root.append(h('div', { class: 'grid' }, presCard, piCard, protoCard, pcCard, tiles));
       this.renderPC(null);
     },
 
@@ -123,12 +126,23 @@
   // ---------------------------------------------------------------- polling
   const T = CC.tabs.hud;
   CC.poll('pi', async () => { const r = await CC.get('/api/pi/status'); T.renderPi(r.ok ? r.data : null); }, 3000, ['hud']);
+  const GAT = { wifi_connect: 'Wi-Fi conectou', wifi_disconnect: 'Wi-Fi desconectou', door_open: 'porta abriu', timeout: 'tempo limite', manual: 'ação manual' };
   async function loadPresence() {
-    const r = await CC.get('/api/presence/status');
-    const d = r.ok ? r.data : null, el = T.pres;
-    el.estado.textContent = d ? d.estado.replace('_', ' ') : dash;
-    el.sub.textContent = !d ? 'sem resposta da Pi' : [`desde ${fmt.clock(d.desde)}`, `sensor de porta ${d.use_door_sensor ? 'ativo' : 'desativado'}`,
-      d.ausente_em && `ausente às ${fmt.clock(d.ausente_em)}`, d.janela_ate && `porta até ${fmt.clock(d.janela_ate)}`].filter(Boolean).join(' · ');
+    const r = await CC.get('/api/presence/status'), el = T.pres;
+    const d = r.ok ? r.data : null;
+    clearEl(el.steps);
+    el.estado.textContent = d ? { EM_CASA: 'Em casa', AUSENTE: 'Ausente', AGUARDANDO_PORTA: 'Aguardando a porta' }[d.estado] : 'Sem resposta';
+    if (!d) { el.sub.textContent = 'A Pi não respondeu.'; return; }
+    const ev = d.ultimo_evento, line = (cls, text) => el.steps.append(h('div', { class: cls, text }));
+    el.sub.textContent = `Mudou às ${fmt.clock(d.desde)}${d.gatilho ? ' por ' + GAT[d.gatilho] : ''}. ` +
+      (ev ? `Último gatilho: ${GAT[ev.trigger]} às ${fmt.clock(ev.ts)}.` : 'Nenhum gatilho recebido.');
+    line(d.alexa_configurada ? '' : 's', 'Voice Monkey: ' + (d.alexa_configurada ? 'configurado' : 'Não configurado (a frase só vai para o log)'));
+    line('s', `Sensor de porta: ${d.use_door_sensor ? 'ativado' : 'Não configurado'} · Ping do celular: ${d.ping_configurado ? (d.visto_em ? 'visto às ' + fmt.clock(d.visto_em) : 'sem leitura') : 'Não configurado'}`);
+    const c = d.chegada;
+    if (c) {
+      line('', `Última chegada às ${fmt.clock(c.ts)}: ${c.status}`);
+      for (const p of c.etapas) line(p.pulado ? 's' : p.ok ? '' : 'f', `${p.passo}: ${p.pulado ? 'Não configurado' : p.detalhe || (p.ok ? 'ok' : 'falhou')}`);
+    }
   }
   CC.poll('presence', loadPresence, 10000, ['hud']);
   CC.poll('pc', async () => { const r = await CC.get('/api/pc/telemetry'); T.renderPC(r.ok ? r.data : null); }, 3000, ['hud']);
