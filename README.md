@@ -1,104 +1,161 @@
-# Command Center
+# Command Center · HUD J.A.R.V.I.S. + Agente da Raspberry Pi
 
-Painel PWA para tablet Android (fullscreen, paisagem): hardware, rede, segurança (Sentinel), câmeras e automações.
-Front-end estático no Render + agente Python na sua rede.
-
-## Estrutura
+Central de controle 24/7: **Raspberry Pi 3** (agente Flask) + **HUD** (dark/glassmorphism) aberto no **Galaxy Tab A9**,
+acessível do **S24 Ultra** e do notebook por **Tailscale** (sem abrir portas no roteador).
 
 ```
-command-center/
-├── render.yaml              # Render Blueprint (site estático + headers de segurança/CSP)
-├── .gitignore
-├── web/                     # FRONT-END (publish dir do Render)
-│   ├── index.html           # meta tags PWA, 5 abas, diálogo de configurações
-│   ├── manifest.json        # display fullscreen, landscape, tema #090C12, ícones, atalhos
-│   ├── sw.js                # Service Worker (cache do shell, offline, instalação)
-│   ├── css/style.css
-│   ├── js/config.js         # padrões (hosts, clima, câmeras)
-│   ├── js/app.js            # núcleo: cards, ping, terminal, automações, mixer, alertas
-│   ├── js/sentinel.js       # cibersegurança: radar, tripwires, score, lockdown
-│   ├── js/settings.js       # ⚙ configurações (endpoint, token, câmeras)
-│   ├── js/pwa.js            # SW, instalar app, tela cheia, wake lock
-│   └── icons/               # raio neon: SVG + PNG 192/512/maskable/apple-touch
-└── agent/                   # AGENTE (roda no PC e no notebook)
-    ├── agent.py
-    ├── requirements.txt
-    ├── .env.example
-    ├── peripherals.example.json
-    └── devices.example.json
+Tab A9 / S24 / notebook ──Tailscale──▶  Raspberry Pi 3  ── LAN ──▶ PC (WoL/SSH/OBS) · PS5 · Switch · luzes Tuya · tablet (ADB)
+        (HUD em /web)                   ├─ pi/app.py  (Flask + waitress, porta 5055)
+                                        ├─ OctoPrint (USB → Neptune 3) · Pi-hole · fauxmo · Tailscale
+                                        └─ SQLite (alertas, VIPs, Dropzone) — sem frameworks pesados
+Windows ── windows_agent.py ──POST telemetria real──▶ Pi
+S24 ── MacroDroid ──▶ /rotina/bom-dia · /rotina/cheguei · /api/notificacao
+Voz: SOMENTE Alexa (Voice Monkey). O tablet é 100% visual/touch.
 ```
 
-## 1. GitHub + Render (front-end)
+## O que mudou no repositório
 
-1. `git init && git add . && git commit -m "Command Center" ` e suba no GitHub.
-2. Render → **New + → Blueprint** → escolha o repositório (usa o `render.yaml`).
-   Ou **New → Static Site**, Publish Directory = `web`, Build Command vazio.
-3. Abra a URL `https://….onrender.com` no Chrome do tablet → menu ⋮ → **Instalar app**.
-   (Ou ⚙ → **Instalar app**.) Abre em tela cheia, paisagem, com a tela sempre ligada.
+| Caminho | O que é |
+|---|---|
+| `pi/` | **NOVO** · Agente local (Flask) para a Pi: `app.py`, `cc/` (config, auth, `services/`, `api/` em blueprints), `.env.example`, `requirements.txt`, `cc-pi.service`, `fauxmo_config.json`, `lights.example.json`, `tests/` |
+| `windows_agent/` | **NOVO** · `windows_agent.py` (telemetria real do PC → Pi) |
+| `web/index.html` + `css/command.css` + `js/cc-*.js` | **NOVO HUD** de 7 abas (substitui o `index.html` anterior) |
+| `web/jarvis-voz.html` | HUD antigo (por voz) **preservado**; continua usando `js/hud-*.js` |
+| `web/legado.html`, `hub/`, `agent/` | Intactos (único ajuste: `agent/agent.py` serve o `jarvis-voz.html` na raiz) |
+| `web/sw.js`, `render.yaml` | Cache do novo shell · CSP com `frame-src` (câmeras) |
+| `.gitignore` | **NOVO** · protege `.env`, `pi/data/` (banco, uploads, chaves Tuya) |
 
-## 2. Agente Python
+> ⚠️ O zip original tinha `agent/.env` com chaves do hub. Se ele já foi para o GitHub, **gere novas** (`CC_MASTER_KEY`, `CC_VIEWER_TOKEN`) e remova do histórico (`git rm --cached agent/.env`).
+
+---
+
+## 1. Raspberry Pi 3 (Raspberry Pi OS Lite)
 
 ```bash
-cd agent
-python -m venv .venv && .venv\Scripts\activate      # Windows (Linux/macOS: source .venv/bin/activate)
-pip install -r requirements.txt
-python agent.py
+sudo apt update && sudo apt install -y python3-venv git adb traceroute whois dnsutils iputils-ping openssh-client
+# Tailscale
+curl -fsSL https://tailscale.com/install.sh | sh && sudo tailscale up
+# Projeto
+git clone <seu-repo> ~/command-center && cd ~/command-center/pi
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+cp .env.example .env && nano .env        # gere tokens: python3 -c "import secrets;print(secrets.token_urlsafe(32))"
+.venv/bin/python app.py                  # teste: http://IP-DA-PI:5055
 ```
 
-No primeiro start ele imprime um **TOKEN**. Cole em ⚙ → Agentes → Token, junto com o endpoint da máquina.
-Sem agente (ou com agente fora do ar) o painel cai sozinho para dados **simulados**, sempre rotulados na tela.
+**Tokens (um por escopo, todos diferentes):** `CC_API_TOKEN` (painel, obrigatório) · `CC_HOOK_TOKEN` (MacroDroid/Alexa: só gatilhos) · `CC_PC_TOKEN` (windows_agent: só telemetria) · `CC_DROP_TOKEN` (QR: só Dropzone).
 
-Opcionais (veja `.env.example`): `peripherals.json` (bateria de celular/relógio/fones), `devices.json` (nomes por MAC),
-`CC_LHM_URL` (temperatura de CPU no Windows via LibreHardwareMonitor), mixer por processo, tripwires, lockdown.
+**Portas (evita briga):** OctoPrint = 5000 · Flask = **5055** (por isso não usei 5000) · Pi-hole: mova a web para 8080 e confira:
+```bash
+sudo pihole-FTL --config webserver.port 8080 && sudo systemctl restart pihole-FTL
+```
+Serviço 24/7 (ajuste usuário/caminho no arquivo; limita o backend a 180 MB de RAM):
+```bash
+sudo cp cc-pi.service /etc/systemd/system/ && sudo systemctl enable --now cc-pi && journalctl -u cc-pi -f
+```
 
-## 3. HTTPS e mixed content (leia, isso decide se funciona)
+### Tailscale + HTTPS (recomendado para o tablet)
+```bash
+sudo tailscale serve --bg 5055     # → https://nome-da-pi.seu-tailnet.ts.net
+```
+Abra **essa URL HTTPS** no Chrome do tablet/celular: é a mesma origem do HUD e da API (sem CORS), e só em HTTPS funcionam **instalar como app**, **tela sempre acesa** (⚙ do HUD) e **copiar da prancheta**. Na 1ª abertura o HUD pede o `CC_API_TOKEN` (⚙).
 
-O painel no Render é **HTTPS**. O Chrome **bloqueia** chamadas dessa página para `http://192.168.x.x:5000`
-(mixed content), então um agente em HTTP puro não conecta e o painel fica simulado. Três caminhos:
+**Painel no Render (opcional):** em `CC_ALLOWED_ORIGINS` ponha a URL do Render, e no ⚙ do HUD use como endereço a URL `https://…ts.net` da Pi (HTTP puro seria bloqueado por *mixed content*).
 
-- **Tailscale (recomendado):** instale nos PCs e no tablet; no PC rode `tailscale serve --bg 5000` e use o endereço
-  `https://nome-do-pc.seu-tailnet.ts.net` no ⚙. Certificado válido, funciona fora de casa, nada exposto à internet.
-  (O agente fala HTTP local; o `tailscale serve` entrega HTTPS.)
-- **mkcert:** gere um certificado para o IP/nome do PC, instale a CA no tablet, defina `CC_SSL_CERT` e `CC_SSL_KEY`.
-- **Painel servido localmente:** abrir o front em `http://` na LAN funciona com o agente em HTTP, mas aí não há
-  Service Worker nem Battery API (ambos exigem HTTPS), ou seja, sem instalação PWA.
+## 2. Desktop Windows (telemetria, WoL, SSH, OBS)
 
-Câmeras têm a mesma regra: feed `http://` em página HTTPS é bloqueado. RTSP não toca no navegador;
-converta com **go2rtc** ou **MediaMTX** para MJPEG/HLS e sirva por HTTPS.
+**Telemetria real:**
+```powershell
+cd windows_agent; pip install -r requirements.txt
+copy .env.example .env   # CC_PI_URL=http://IP-DA-PI:5055  e  CC_PC_TOKEN=<o mesmo da Pi>
+python windows_agent.py
+```
+Para iniciar com o Windows: Agendador de Tarefas → "Ao fazer logon" → `pythonw.exe windows_agent.py`. A GPU vem do `nvidia-smi`; temperatura da CPU só com o **LibreHardwareMonitor** (*Options → Remote Web Server*, `CC_LHM_URL`). Sem sensor = `—` no HUD (nada é inventado).
 
-## 4. Segurança do próprio projeto
+**Wake-on-LAN:** BIOS → *Wake on LAN / PCIe*; Gerenciador de Dispositivos → placa de rede → *Ativar por Magic Packet*; desative a *Inicialização rápida*; PC no **cabo**. Preencha `CC_PC_MAC`.
 
-- Agente exige token em tudo (menos `/api/health`); comparação em tempo constante; ações só executam comandos fixos no código/.env.
-- O token fica no localStorage do tablet. Use só em aparelho seu.
-- `render.yaml` aplica CSP (sem script inline), nosniff, DENY de frame e Permissions-Policy.
-- Antes de publicar prints/vídeos: borre IPs, MACs, nomes de dispositivos, Wi-Fi e coordenadas.
+**Desligar via SSH (chave, sem senha):**
+```powershell
+Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0
+Set-Service sshd -StartupType Automatic; Start-Service sshd
+```
+Na Pi: `ssh-keygen -t ed25519 -f ~/.ssh/id_ed25519_cc -N ""` e copie a chave pública para `C:\ProgramData\ssh\administrators_authorized_keys` (se o usuário for administrador; depois `icacls C:\ProgramData\ssh\administrators_authorized_keys /inheritance:r /grant "SYSTEM:F" /grant "Administrators:F"`) ou para `%USERPROFILE%\.ssh\authorized_keys`. Teste na Pi: `ssh -i ~/.ssh/id_ed25519_cc USUARIO@IP-DO-PC hostname`. Preencha `CC_PC_SSH_USER/KEY`.
+O firewall do Windows bloqueia ping por padrão; o status usa telemetria → ping → TCP (22/3389/445), então funciona mesmo assim.
 
-## 5. Sentinel (aba Segurança)
+**OBS (Modo Live):** OBS → *Ferramentas → Configurações do WebSocket* → ativar, porta 4455, definir senha → `CC_OBS_PASSWORD`. Ajuste `CC_OBS_MIC_INPUT` ao nome exato da fonte de microfone. O badge **ON AIR** aparece no topo quando o OBS está transmitindo.
 
-| Recurso | Como funciona |
+## 3. PS5
+O status (`ONLINE` / `REPOUSO` / `OFFLINE`) vem de uma consulta DDP na UDP **9302**. Para **acordar**, instale o `ps5-wake` seguindo o README dele, gere/obtenha a credencial e ponha o **comando completo** (exatamente como o README do `ps5-wake` manda, com o IP e a credencial do seu PS5) em `CC_PS5_WAKE_CMD`. Habilite *Ativar PS5 pela rede* e *Manter conexão à internet* no modo de repouso.
+
+## 4. Luzes Tuya/Smart Life (local)
+Uma vez, no PC ou na Pi: `python -m tinytuya wizard` (precisa de conta no Tuya IoT Platform para baixar as *local keys*). Depois crie `pi/data/lights.json` a partir de `lights.example.json` (`kind`: `bulb` ou `switch`; `version`: 3.3/3.4/3.5 conforme o dispositivo). Dê IP fixo (reserva DHCP) às lâmpadas.
+
+## 5. OctoPrint e Pi-hole
+- **OctoPrint:** *Configurações → API → Application Keys* (ou Global API Key) → `CC_OCTOPRINT_API_KEY`. `CC_OCTOPRINT_URL=http://127.0.0.1:5000`. Pré-aquecer usa `CC_PLA_NOZZLE/CC_PLA_BED`. Home/pré-aquecer são **bloqueados durante a impressão**; Cancelar exige confirmação (no HUD **e** no servidor).
+- **Pi-hole v6:** *Settings → Web interface/API → Configure app password* → `CC_PIHOLE_PASSWORD`; `CC_PIHOLE_URL=http://127.0.0.1:8080`. "Bloqueios" = resumo de 24 h do próprio Pi-hole.
+
+## 6. Tablet por ADB Wi-Fi (Galaxy Tab A9)
+Tablet: *Opções do desenvolvedor → Depuração sem fio* → **Parear dispositivo com código**. Na Pi:
+```bash
+adb pair IP-DO-TABLET:PORTA_DE_PAREAMENTO CODIGO
+adb connect IP-DO-TABLET:PORTA_MOSTRADA_NA_TELA_PRINCIPAL_DA_DEPURACAO_SEM_FIO
+```
+Ponha `IP:PORTA` em `CC_ADB_TARGET`. **Limitação real do Android 11+:** a porta muda quando a Depuração sem fio é religada e ela pode desligar ao trocar de rede/reiniciar; nesse caso atualize `CC_ADB_TARGET` (ou, com o tablet ligado por USB uma vez, `adb tcpip 5555` fixa a porta até o próximo reboot). Ações: acordar (`keyevent 224`), apagar (`223`) e bloquear (`26`, só se a tela estiver acesa). Acordar **não** passa de PIN/senha: para o painel de mesa, deixe sem bloqueio ou use Smart Lock.
+
+## 7. Alexa
+**Voz (Voice Monkey):** crie a conta, um *Monkey* ligado ao seu Echo e ponha `CC_VOICEMONKEY_TOKEN` e `CC_VOICEMONKEY_DEVICE`. Sem isso, a frase só vai para o log (`journalctl -u cc-pi | grep ALEXA-FALLBACK`).
+
+**"Alexa, ligar/desligar o computador" (fauxmo):**
+```bash
+python3 -m venv ~/fauxmo-venv && ~/fauxmo-venv/bin/pip install fauxmo
+sed -i "s/COLE_AQUI_O_CC_HOOK_TOKEN/$(grep ^CC_HOOK_TOKEN= .env | cut -d= -f2)/" fauxmo_config.json && chmod 600 fauxmo_config.json
+~/fauxmo-venv/bin/fauxmo -c ~/command-center/pi/fauxmo_config.json -vv     # depois, vire serviço systemd
+```
+Diga "Alexa, descubra dispositivos". O fauxmo usa UDP 1900 e a porta 52000. "Desligar" já envia `confirm:true` (a voz é a confirmação). O token de hook só alcança gatilhos, não o painel.
+
+## 8. MacroDroid no S24 Ultra
+Use o **IP Tailscale da Pi** (`100.x.y.z`) para funcionar também no 4G/5G. Em todas as ações *HTTP Request* (POST, `Content-Type: application/json`) adicione o header `Authorization: Bearer <CC_HOOK_TOKEN>`. Deixe o MacroDroid sem restrição de bateria.
+
+| Macro | Gatilho | URL | Corpo |
+|---|---|---|---|
+| **Bom dia** | Carregador desconectado (+ restrição: 05:00–10:00 e 1×/dia) | `POST http://100.x.y.z:5055/rotina/bom-dia` | `{}` |
+| **Cheguei** | Wi-Fi do quarto conectado / NFC / geofence | `POST …/rotina/cheguei` | `{}` |
+| **Notificação VIP** | Notificação recebida (apps de mensagem) | `POST …/api/notificacao` | `{"remetente":"<texto mágico: TÍTULO da notificação>"}` |
+| **Limpar** | Tela desbloqueada | `POST …/api/notificacao/clear` | `{}` |
+
+Use só o **título** da notificação (nome do remetente) — nunca o texto. A Pi grava apenas remetentes que casam com a Lista VIP e descarta o resto. Modos e Rotinas da Samsung não faz requisições HTTP por conta própria; deixe-o só como gatilho adicional se quiser.
+
+**Bom dia** fala: data/hora → clima e chance de chuva em Itapira (Open-Meteo) → Neptune 3 (só se estiver imprimindo) → mensagens (**só se houver VIP pendente**) → agenda (hook `AGENDA_PROVIDERS` em `cc/services/routines.py`) e acorda o tablet. **Cheguei** executa o Protocolo Trabalho (PC + tablet + luzes) e fala o briefing curto. Edite os passos em `proto_*` do mesmo arquivo.
+
+## 9. Segurança / Honeypot
+Iscas nas portas `CC_HONEYPOT_PORTS` (padrão 2222, 2323, 3389, 5900, 8081): qualquer conexão vira alerta; a mesma origem tocando ≥ `CC_SCAN_THRESHOLD` iscas em `CC_SCAN_WINDOW_S` s vira **PORT SCAN**. Com alerta não reconhecido o HUD inteiro muda para **vermelho** (`data-alert="true"`) até você tocar em *Reconhecer*. Ponha roteador/seu notebook em `CC_HONEYPOT_IGNORE` (apps tipo Fing disparam alerta de propósito). Limite honesto: scanner que só olha portas que **não** são isca não é visto.
+
+## 10. Câmeras (go2rtc / MediaMTX)
+Rode o **go2rtc** de preferência fora da Pi (ou só com *passthrough* H.264) e aponte `CC_CAM1_URL…CC_CAM4_URL` para `http://HOST:1984/stream.html?src=NOME`. Sem URL: `CÂMERA NÃO CONFIGURADA`. A Pi não grava nem transcodifica. Se o HUD estiver em HTTPS, a URL da câmera também precisa ser HTTPS.
+
+## 11. API (resumo)
+Todas exigem `Authorization: Bearer <token>` (exceto `GET /api/health`).
+
+| Rota | Função |
 |---|---|
-| Radar de confiança | Centro = gateway. Quanto mais longe, menos confiável. Tocar num ponto mostra IP/MAC e permite confiar. "Aprender rede atual" cria o baseline. |
-| Dispositivo novo | Diff da tabela ARP; MAC aleatório (bit "localmente administrado") é sinalizado, pois é o padrão de Android/iOS. |
-| Tripwires | O agente abre portas-isca (padrão 2222 e 2323). Qualquer conexão vira alerta, o ponto de origem pulsa no radar e a tela inteira ganha moldura vermelha. A isca fecha a conexão sem responder nada. **Teste:** do celular, abra `http://IP-DO-PC:2323`. |
-| ARP spoofing | Guarda o MAC do gateway (`.state.json`); se mudar, alerta crítico. Se foi troca do roteador, apague o arquivo. |
-| Superfície exposta | Portas em escuta em todas as interfaces; destaca RDP, SMB, VNC, Telnet, Redis, Docker API etc. |
-| Postura | Pontuação 0–100 heurística com cada fator explicado. **Não substitui auditoria.** |
-| Lockdown | Segurar 1,5 s. Executa os comandos de `CC_LOCKDOWN_ON` (vazio = só registra), libera sozinho após o TTL e ao fechar o agente. |
-| Demo | "Simular intrusão" cria um dispositivo e um tripwire fictícios, marcados DEMO, para gravar vídeo sem precisar de ataque. |
+| `GET /api/pi/status` | CPU, RAM, microSD, temp, uptime, `get_throttled`, alertas |
+| `GET/POST /api/pc/telemetry` · `POST /api/pc/wake` · `POST /api/pc/shutdown` (`{"confirm":true}`) | PC |
+| `GET /api/devices/status` · `POST /api/ps5/wake` · `GET /api/lights` · `POST /api/lights/toggle` / `set` · `POST /api/obs/scene` / `mute` · `POST /api/tablet/tela` (`on/off/lock`) | Dispositivos |
+| `GET /api/octoprint/status` · `POST /api/octoprint/command` (`preheat_pla, cooldown, home, pause, resume, cancel`) | Impressora |
+| `GET /api/pihole/status` · `POST /api/pihole/pause` (300 s) / `resume` · `GET /api/pihole/tail` | Pi-hole |
+| `POST /api/nettools/run` (`ping, traceroute, whois, nslookup, portas`) · `GET /api/nettools/games` · `POST /api/nettools/scan` | NetTools |
+| `POST /api/dropzone/upload` · `GET /files` · `GET /download/<id>` · `DELETE /clear` · `…/clipboard` · `GET /qr` | Dropzone |
+| `GET /api/security/alerts` · `POST /api/security/alerts/ack` | Honeypot |
+| `GET/POST /api/vip` · `DELETE /api/vip/<id>` · `POST /api/notificacao` / `clear` | VIP |
+| `POST /rotina/bom-dia` · `POST /rotina/cheguei` · `POST /api/protocolos/<trabalho\|bancada\|boa-noite>` | Rotinas |
+| `POST /api/console/exec` | Console por allowlist |
 
-## 6. O que NÃO foi testado
+**Segurança do código:** tokens por escopo com comparação em tempo constante e bloqueio após falhas; CORS só para origens listadas; `subprocess` **sempre com lista** e `shell=False` (teste automático garante); alvos do NetTools validados (IP/hostname RFC‑1123); console por allowlist; IDs da Dropzone gerados no servidor (sem *path traversal*); uploads temporários vão para o disco (`pi/data/tmp`), não para a RAM; telemetria do PC por lista branca com faixas válidas.
 
-Testei no Linux: agente (auth, métricas, tripwire, lockdown em modo registro) e o painel em Chromium headless.
-**Não testei em Windows/Android reais:** pycaw (mixer), leitura do LibreHardwareMonitor, `netsh`
-(firewall e comandos de lockdown), instalação do PWA no Chrome do tablet e Battery API no tablet.
-Se algo falhar nesses pontos, o resto continua funcionando e o painel cai para simulado.
+## 12. Testes
+```bash
+cd pi && .venv/bin/pip install pytest && .venv/bin/python -m pytest -q     # 46 testes
+```
+**O que foi e não foi verificado:** os testes cobrem auth/escopos, injeção, allowlist, VIP, Dropzone, honeypot (socket real), telemetria, e o parsing/comandos de OctoPrint e Pi-hole contra servidores **simulados só nos testes**. O HUD foi conferido no Chromium (tablet, S24 paisagem/retrato). **Ainda não rodei contra hardware real**: Pi 3, OBS, PS5, Tuya, Voice Monkey, ADB e Pi-hole/OctoPrint reais. Valide cada um com a aba correspondente; se algum campo da API do Pi-hole v6 ou do protocolo DDP do PS5 divergir da sua versão, o HUD mostrará `OFFLINE` com o motivo em vez de inventar dados.
 
-## 7. Frota · telemetria Zero-Trust (novo)
-
-Aba **Frota**: cada agente envia heartbeats assinados (HMAC) a um **hub** e o painel recebe o estado em tempo real
-(Online / Degradado / Offline / Fantasma + alertas de spoofing, replay e relógio). Arquitetura, payload, deploy e hardening em
-[`docs/TELEMETRIA.md`](docs/TELEMETRIA.md). Pastas novas: `hub/` (API) e `agent/telemetry/` (módulo do agente).
-
-## 8. Jarvis (tela inicial, voz, Smart Life, Alexa)
-
-A tela principal agora é o HUD do Jarvis (rede + aparelhos + comando de voz) e o agente também serve o painel. Guia completo em [`docs/JARVIS.md`](docs/JARVIS.md). O painel anterior está em `legado.html`.
+## Legado
+`web/jarvis-voz.html` (HUD por voz), `web/legado.html`, `hub/` (hub no Render) e `agent/` (agente do PC) seguem funcionando como antes.

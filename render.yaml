@@ -49,4 +49,4 @@ services:
         value: camera=(), microphone=(self), geolocation=(), payment=(), usb=()
       - path: /*
         name: Content-Security-Policy
-        value: "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https: http:; connect-src 'self' https: http: wss: ws:; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+        value: "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https: http:; connect-src 'self' https: http: wss: ws:; manifest-src 'self'; worker-src 'self'; frame-src https: http:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"

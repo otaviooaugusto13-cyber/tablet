@@ -92,7 +92,7 @@ SERVE_WEB = os.environ.get("CC_SERVE_WEB", "on").lower() != "off" and os.path.is
 @app.route("/")
 def index():
     if SERVE_WEB:       # o agente entrega o próprio painel: mesma origem, sem CORS nem mixed content
-        return send_from_directory(WEB_DIR, "index.html")
+        return send_from_directory(WEB_DIR, "jarvis-voz.html" if os.path.isfile(os.path.join(WEB_DIR, "jarvis-voz.html")) else "index.html")   # HUD antigo (voz) preservado
     return "Command Center agent · /api/health", 200, {"Content-Type": "text/plain; charset=utf-8"}
 
 @app.route("/<path:filename>")

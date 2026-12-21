@@ -1,0 +1,4 @@
+[
+  {"id": "ID_DO_DISPOSITIVO_TUYA", "name": "Luz do quarto", "ip": "192.168.0.50", "key": "LOCAL_KEY", "version": 3.3, "kind": "bulb"},
+  {"id": "OUTRO_ID", "name": "LED da bancada", "ip": "192.168.0.51", "key": "LOCAL_KEY", "version": 3.4, "kind": "switch"}
+]

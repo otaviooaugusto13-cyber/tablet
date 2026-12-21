@@ -1,0 +1,25 @@
+[Unit]
+Description=Command Center (agente local da Raspberry Pi)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=pi
+WorkingDirectory=/home/pi/command-center/pi
+ExecStart=/home/pi/command-center/pi/.venv/bin/python app.py
+Restart=always
+RestartSec=5
+# Teto de memória: a Pi 3 tem 1 GB e divide com OctoPrint, Pi-hole e fauxmo
+MemoryMax=180M
+# Endurecimento
+NoNewPrivileges=true
+ProtectSystem=full
+ProtectHome=read-only
+ReadWritePaths=/home/pi/command-center/pi/data
+PrivateTmp=true
+# Descomente se usar portas-isca abaixo de 1024 (ex.: 23, 445)
+#AmbientCapabilities=CAP_NET_BIND_SERVICE
+
+[Install]
+WantedBy=multi-user.target

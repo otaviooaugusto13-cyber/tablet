@@ -1,0 +1,24 @@
+{
+  "FAUXMO": {
+    "ip_address": "auto"
+  },
+  "PLUGINS": {
+    "SimpleHTTPPlugin": {
+      "DEVICES": [
+        {
+          "name": "computador",
+          "port": 52000,
+          "method": "POST",
+          "on_cmd": "http://127.0.0.1:5055/api/pc/wake",
+          "off_cmd": "http://127.0.0.1:5055/api/pc/shutdown",
+          "headers": {
+            "Authorization": "Bearer COLE_AQUI_O_CC_HOOK_TOKEN",
+            "Content-Type": "application/json"
+          },
+          "on_data": {"origem": "alexa"},
+          "off_data": {"origem": "alexa", "confirm": true}
+        }
+      ]
+    }
+  }
+}
