@@ -41,7 +41,16 @@
         tile('Neptune 3', 'printer', this.q.print, h('div', { style: { margin: '8px 0' } }, this.q.printBar), this.q.printSub),
         tile('Radar de segurança', 'sec', this.q.radar, this.q.radarSub)));
 
-      root.append(h('div', { class: 'grid' }, piCard, protoCard, pcCard, tiles));
+      // ---- presença
+      this.pres = { estado: h('div', { class: 'big', text: dash }), sub: h('div', { class: 'sub' }) };
+      const reset = h('button', { class: 'btn sm', type: 'button', onclick: async (e) => {
+        await CC.act(e.currentTarget, () => CC.post('/api/presence/reset'), 'presença resetada: AUSENTE');
+        loadPresence();
+      } }, 'Resetar (testar chegada)');
+      const presCard = h('div', { class: 'card s12' }, h('div', { class: 'ch' }, h('h2', { text: 'Presença' }), h('div', { class: 'sp' }), reset),
+        this.pres.estado, this.pres.sub);
+
+      root.append(h('div', { class: 'grid' }, piCard, protoCard, pcCard, tiles, presCard));
       this.renderPC(null);
     },
 
@@ -114,6 +123,14 @@
   // ---------------------------------------------------------------- polling
   const T = CC.tabs.hud;
   CC.poll('pi', async () => { const r = await CC.get('/api/pi/status'); T.renderPi(r.ok ? r.data : null); }, 3000, ['hud']);
+  async function loadPresence() {
+    const r = await CC.get('/api/presence/status');
+    const d = r.ok ? r.data : null, el = T.pres;
+    el.estado.textContent = d ? d.estado.replace('_', ' ') : dash;
+    el.sub.textContent = !d ? 'sem resposta da Pi' : [`desde ${fmt.clock(d.desde)}`, `sensor de porta ${d.use_door_sensor ? 'ativo' : 'desativado'}`,
+      d.ausente_em && `ausente às ${fmt.clock(d.ausente_em)}`, d.janela_ate && `porta até ${fmt.clock(d.janela_ate)}`].filter(Boolean).join(' · ');
+  }
+  CC.poll('presence', loadPresence, 10000, ['hud']);
   CC.poll('pc', async () => { const r = await CC.get('/api/pc/telemetry'); T.renderPC(r.ok ? r.data : null); }, 3000, ['hud']);
   CC.poll('devices', async () => {
     const r = await CC.get('/api/devices/status');
