@@ -3,10 +3,11 @@
  * - Só mexe em GET do próprio site e NUNCA em /api/ (dados reais do agente não podem vir de cache).
  * - Para publicar uma nova versão: aumente VERSION.
  */
-const VERSION = 'cc-v4.2.0';
+const VERSION = 'cc-v5.0.0';
 const SHELL = [
-  './', 'index.html', 'legado.html', 'manifest.json',
-  'css/hud.css', 'css/style.css',
+  './', 'index.html', 'jarvis-voz.html', 'legado.html', 'manifest.json',
+  'css/command.css', 'css/hud.css', 'css/style.css',
+  'js/cc-core.js', 'js/cc-hud.js', 'js/cc-devices.js', 'js/cc-printer.js', 'js/cc-net.js', 'js/cc-drop.js', 'js/cc-cams.js', 'js/cc-sec.js', 'js/cc-boot.js',
   'js/hud-core.js', 'js/jarvis-nlu.js', 'js/jarvis.js', 'js/hud-home.js', 'js/hud-fleet.js', 'js/hud-settings.js',
   'js/config.js', 'js/app.js', 'js/sentinel.js', 'js/fleet.js', 'js/settings.js', 'js/pwa.js',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png', 'icons/favicon-64.png',
@@ -28,7 +29,7 @@ self.addEventListener('message', e => { if (e.data === 'SKIP_WAITING') self.skip
 
 self.addEventListener('fetch', e => {
   const req = e.request, url = new URL(req.url);
-  if (req.method !== 'GET' || url.origin !== self.location.origin || url.pathname.startsWith('/api/')) return;   // API/LAN/clima: sempre rede
+  if (req.method !== 'GET' || url.origin !== self.location.origin || url.pathname.startsWith('/api/') || url.pathname.startsWith('/rotina/')) return;   // API/LAN/clima: sempre rede
 
   // Navegação: rede primeiro (pega deploy novo), cache como fallback offline
   if (req.mode === 'navigate') {
