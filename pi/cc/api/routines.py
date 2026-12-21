@@ -14,6 +14,7 @@ def bom_dia():
 
 @bp.post("/rotina/cheguei")
 def cheguei():
+    get_ctx().presence.mark_home()
     return jsonify(routines.rotina_cheguei(get_ctx()))
 
 

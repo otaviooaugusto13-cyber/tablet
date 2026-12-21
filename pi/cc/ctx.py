@@ -23,6 +23,7 @@ class Ctx:
     drop: Any = None
     vip: Any = None
     security: Any = None
+    presence: Any = None
     honeypot: Any = None
     extra: dict = field(default_factory=dict)
 

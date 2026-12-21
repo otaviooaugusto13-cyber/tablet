@@ -17,6 +17,19 @@
           },
           "on_data": {"origem": "alexa"},
           "off_data": {"origem": "alexa", "confirm": true}
+        },
+        {
+          "name": "porta do quarto",
+          "port": 52001,
+          "method": "POST",
+          "on_cmd": "http://127.0.0.1:5055/api/presence/door",
+          "off_cmd": "http://127.0.0.1:5055/api/presence/door",
+          "headers": {
+            "Authorization": "Bearer COLE_AQUI_O_CC_HOOK_TOKEN",
+            "Content-Type": "application/json"
+          },
+          "on_data": "{\"event\": \"open\"}",
+          "off_data": "{\"event\": \"close\"}"
         }
       ]
     }

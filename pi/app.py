@@ -21,8 +21,9 @@ from cc.auth import init_auth
 from cc.config import BASE, Config, ConfigError, load_dotenv
 from cc.ctx import Ctx
 from cc.db import DB
-from cc.services import alexa, devices, lights, obs, pc, pihole, printer, security, tablet, vip, weather
+from cc.services import alexa, devices, lights, obs, pc, pihole, printer, routines, security, tablet, vip, weather
 from cc.services.dropzone import Drop
+from cc.services.presence import Presence
 
 log = logging.getLogger("cc")
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
@@ -49,6 +50,7 @@ def create_app(env=None, start_background: bool = True) -> Flask:
     ctx = Ctx(cfg=cfg, db=db, pc=pc.PCService(cfg), devices=devices.Devices(cfg), lights=lights.Lights(cfg),
               printer=printer.Printer(cfg), pihole=pihole.PiHole(cfg), tablet=tablet.Tablet(cfg), obs=obs.OBS(cfg),
               alexa=alexa.Alexa(cfg), weather=weather.Weather(cfg), drop=Drop(cfg, db), vip=vip.VIP(db, cfg.vip_ttl_h), security=sec)
+    ctx.presence = Presence(cfg, on_arrive=lambda: routines.rotina_cheguei(ctx))
     app.extensions["cc"] = ctx
     register_all(app)
 

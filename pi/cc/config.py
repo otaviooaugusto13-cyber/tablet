@@ -1,6 +1,7 @@
 """Configuração 100% por variáveis de ambiente (.env). Falha FECHADA: sem token forte a API não sobe."""
 from __future__ import annotations
 
+import ipaddress
 import os
 import re
 from pathlib import Path
@@ -155,6 +156,17 @@ class Config:
         self.drop_max_mb = i("CC_DROP_MAX_MB", 100, 1, 2000)
         self.drop_quota_mb = i("CC_DROP_QUOTA_MB", 500, 10, 20000)
         self.vip_ttl_h = i("CC_VIP_TTL_H", 48, 1, 720)
+
+        # ---- Presença (porta + Wi-Fi do celular)
+        self.use_door_sensor = g("USE_DOOR_SENSOR", "false").lower() in ("1", "true", "yes", "sim")
+        self.absence_timeout_s = i("ABSENCE_TIMEOUT_MINUTES", 10, 1, 1440) * 60
+        self.door_window_s = i("DOOR_WINDOW_MINUTES", 5, 1, 60) * 60
+        self.phone_local_ip = g("PHONE_LOCAL_IP")
+        if self.phone_local_ip:
+            try:
+                ipaddress.ip_address(self.phone_local_ip)
+            except ValueError as exc:
+                raise ConfigError("PHONE_LOCAL_IP inválido") from exc
 
         # ---- Câmeras (go2rtc/MediaMTX): URL da página WebRTC de cada slot
         self.cameras = [{"slot": n, "name": g(f"CC_CAM{n}_NAME", f"Câmera {n}"), "url": g(f"CC_CAM{n}_URL")} for n in range(1, 5)]
