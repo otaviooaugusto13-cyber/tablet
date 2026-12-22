@@ -42,7 +42,7 @@ def _json_env(name, default):
 
 HOSTNAME = os.environ.get("CC_NAME", socket.gethostname())
 PORT = int(os.environ.get("CC_PORT", "5000"))
-GATEWAY = os.environ.get("CC_GATEWAY", "192.168.0.1")
+GATEWAY = netscan.resolve_gateway() or ""      # CC_GATEWAY ou a rota padrão do sistema (nunca um IP fixo)
 SSL_CERT, SSL_KEY = os.environ.get("CC_SSL_CERT"), os.environ.get("CC_SSL_KEY")
 ORIGINS = [o.strip() for o in os.environ.get("CC_ORIGINS", "*").split(",") if o.strip()]
 GB = 1024 ** 3
@@ -92,7 +92,7 @@ SERVE_WEB = os.environ.get("CC_SERVE_WEB", "on").lower() != "off" and os.path.is
 @app.route("/")
 def index():
     if SERVE_WEB:       # o agente entrega o próprio painel: mesma origem, sem CORS nem mixed content
-        return send_from_directory(WEB_DIR, "jarvis-voz.html" if os.path.isfile(os.path.join(WEB_DIR, "jarvis-voz.html")) else "index.html")   # HUD antigo (voz) preservado
+        return send_from_directory(WEB_DIR, "index.html")
     return "Command Center agent · /api/health", 200, {"Content-Type": "text/plain; charset=utf-8"}
 
 @app.route("/<path:filename>")
@@ -212,13 +212,19 @@ def stats():
 
 @app.route("/api/peripherals")
 def peripherals():
-    """Lê peripherals.json (veja peripherals.example.json). Sem o arquivo: 404 e o painel mostra dados simulados rotulados.
-    Bateria de celular/relógio/fones: alimente o arquivo com KDE Connect, Home Assistant, Tasker etc."""
+    """Lê peripherals.json (veja peripherals.example.json). Sem o arquivo: 404 (nada é inventado).
+    O arquivo precisa ser ALIMENTADO por uma fonte real (KDE Connect, Home Assistant, Tasker...). `atualizado_em` é a data de
+    modificação do arquivo: a Pi descarta dados parados. Formato: {"dispositivos":[{"nome","tipo","bateria":0-100,"carregando"}]}"""
     try:
         with open(PERIPHERALS_FILE, encoding="utf-8") as f:
-            return jsonify(json.load(f))
+            data = json.load(f)
+        mtime = os.path.getmtime(PERIPHERALS_FILE)
     except Exception:
         return jsonify({"ok": False, "error": "peripherals.json ausente"}), 404
+    items = data.get("dispositivos") if isinstance(data, dict) else None
+    if not isinstance(items, list):
+        return jsonify({"ok": False, "error": "peripherals.json inválido: esperado {\"dispositivos\": [...]}"}), 422
+    return jsonify({"ok": True, "dispositivos": items, "atualizado_em": mtime})
 
 # ======================================================================
 # PING, SERVIÇOS, AÇÕES RÁPIDAS, ILUMINAÇÃO
@@ -234,7 +240,7 @@ def _ping_once(host):
         return None
 def _ping_loop():
     from concurrent.futures import ThreadPoolExecutor
-    targets = {"gateway": GATEWAY, "cloudflare": "1.1.1.1", "google": "8.8.8.8"}
+    targets = {"cloudflare": "1.1.1.1", "google": "8.8.8.8", **({"gateway": GATEWAY} if GATEWAY else {})}
     with ThreadPoolExecutor(3) as ex:
         while True:
             res = dict(zip(targets, ex.map(_ping_once, targets.values())))
@@ -281,25 +287,16 @@ def action(name):
     except Exception as e:
         return jsonify({"ok": False, "msg": f"falhou ({e.__class__.__name__})"})
 
-LIGHTS = {"strip": {"on": True, "brightness": 80}, "room": {"on": False, "brightness": 100}, "panel": {"on": True, "brightness": 60}}
-def apply_light(lid, st):
-    """GANCHO: envie o comando ao dispositivo real. WLED: POST http://IP/json/state {"on":..,"bri":..}; Home Assistant: /api/services/light/turn_on."""
-    pass
 @app.route("/api/lights")
-def lights():
-    return jsonify(LIGHTS)
-@app.route("/api/lights/<lid>", methods=["POST"])
-def set_light(lid):
-    if lid not in LIGHTS:
-        return jsonify({"ok": False}), 404
-    d = request.get_json(silent=True) or {}
-    LIGHTS[lid]["on"] = bool(d.get("on", LIGHTS[lid]["on"]))
-    try:
-        LIGHTS[lid]["brightness"] = max(0, min(100, int(d.get("brightness", LIGHTS[lid]["brightness"]))))
-    except (TypeError, ValueError):
-        pass
-    apply_light(lid, LIGHTS[lid])
-    return jsonify({"ok": True, **LIGHTS[lid]})
+@app.route("/api/lights/<lid>", methods=["GET", "POST"])
+def lights_removed(lid=None):
+    """As luzes são controladas pela Raspberry Pi (POST /api/lights/toggle) com confirmação real do estado.
+    Este agente NÃO finge controlar lâmpadas."""
+    return jsonify({"ok": False, "configured": False, "error": "luzes não são controladas por este agente; use a API da Pi (/api/lights)"}), 404
+
+@app.route("/api/netinfo")
+def netinfo():
+    return jsonify({"ok": True, **netscan.net_info()})
 
 # ======================================================================
 # MIXER DE VOLUME (Windows · pycaw opcional)

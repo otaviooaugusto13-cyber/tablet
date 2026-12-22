@@ -1,8 +1,8 @@
 """Autenticação por token com ESCOPOS (menor privilégio) + CORS restrito + limite de falhas por IP.
 
   api   acesso total (painel)
-  hook  só gatilhos: /api/notificacao*, /rotina/*, /api/pc/wake, /api/pc/shutdown, /api/tablet/tela   (MacroDroid, Alexa/fauxmo)
-  pc    só POST /api/pc/telemetry                                                                    (windows_agent.py)
+  hook  só gatilhos: /api/notificacao*, /rotina/*, /api/pc/wake, /api/pc/shutdown, /api/tablet/tela, /api/peripherals/report   (MacroDroid, Alexa/fauxmo)
+  pc    só POST /api/pc/telemetry e /api/peripherals/report                                                                    (windows_agent.py)
   drop  só /api/dropzone/*                                                                           (QR code para convidados)
 
 O token vai em  Authorization: Bearer <token>  ou  X-CC-Token: <token>  (nunca na URL).
@@ -19,7 +19,7 @@ HOOK_EXACT = {
     ("POST", "/api/notificacao"), ("POST", "/api/notificacao/clear"),
     ("POST", "/api/pc/wake"), ("POST", "/api/pc/shutdown"), ("POST", "/api/tablet/tela"),
     ("POST", "/api/presence/wifi"), ("POST", "/api/presence/door"),
-    ("POST", "/api/presence/away"), ("GET", "/api/presence/door-state"),
+    ("POST", "/api/presence/away"), ("GET", "/api/presence/door-state"), ("POST", "/api/peripherals/report"),
 }
 PUBLIC_API = {"/api/health"}
 FAIL_LIMIT, FAIL_WINDOW = 15, 60
@@ -31,7 +31,7 @@ def scope_allows(scope: str, method: str, path: str) -> bool:
     if scope == "hook":
         return (method, path) in HOOK_EXACT or (method == "POST" and path.startswith("/rotina/"))
     if scope == "pc":
-        return method == "POST" and path == "/api/pc/telemetry"
+        return method == "POST" and path in ("/api/pc/telemetry", "/api/peripherals/report")
     if scope == "drop":
         return path.startswith("/api/dropzone/")
     return False

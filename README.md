@@ -1,4 +1,4 @@
-# Command Center · HUD J.A.R.V.I.S. + Agente da Raspberry Pi
+# Command Center · Painel + Agente da Raspberry Pi
 
 Central de controle 24/7: **Raspberry Pi 3** (agente Flask) + **HUD** (dark/glassmorphism) aberto no **Galaxy Tab A9**,
 acessível do **S24 Ultra** e do notebook por **Tailscale** (sem abrir portas no roteador).
@@ -13,19 +13,33 @@ S24 ── MacroDroid ──▶ /rotina/bom-dia · /rotina/cheguei · /api/notif
 Voz: SOMENTE Alexa (Voice Monkey). O tablet é 100% visual/touch.
 ```
 
-## O que mudou no repositório
+## O que o painel mostra (e o que ele NUNCA faz)
 
-| Caminho | O que é |
+**Regra zero: nenhum dado fake.** Não há arrays de exemplo, IPs fixos, dispositivos inventados nem fallback que finge "online". Um card só existe quando um coletor **real** confirmou o dado. Sem fonte, o módulo some do painel e aparece em *Admin → Diagnóstico* com o motivo real.
+
+| Aba | Conteúdo |
 |---|---|
-| `pi/` | **NOVO** · Agente local (Flask) para a Pi: `app.py`, `cc/` (config, auth, `services/`, `api/` em blueprints), `.env.example`, `requirements.txt`, `cc-pi.service`, `fauxmo_config.json`, `lights.example.json`, `tests/` |
-| `windows_agent/` | **NOVO** · `windows_agent.py` (telemetria real do PC → Pi) |
-| `web/index.html` + `css/command.css` + `js/cc-*.js` | **NOVO HUD** de 7 abas (substitui o `index.html` anterior) |
-| `web/jarvis-voz.html` | HUD antigo (por voz) **preservado**; continua usando `js/hud-*.js` |
-| `web/legado.html`, `hub/`, `agent/` | Intactos (único ajuste: `agent/agent.py` serve o `jarvis-voz.html` na raiz) |
-| `web/sw.js`, `render.yaml` | Cache do novo shell · CSP com `frame-src` (câmeras) |
-| `.gitignore` | **NOVO** · protege `.env`, `pi/data/` (banco, uploads, chaves Tuya) |
+| Visão Geral | HUD dinâmico (CSS flex-wrap): só cards online; os que sobram se reagrupam e esticam, sem buracos. Notebook desconectado = card some; volta com transição |
+| Controle & Casa | Luzes com feedback real (spinner → verde só se o aparelho confirmou → vermelho com o erro), Cheguei/Saí/Reset, rotinas, PC/PS5/tela/impressora (só se configurados) |
+| Rede & Serviços | IP/MAC/hostname/latência dos dispositivos (varredura real), gateway, Tailscale, Pi-hole, latência de jogos, alertas, ferramentas |
+| Admin | Conexão (URL, token, teste de latência), Diagnóstico por módulo ("Testar agora"), Exibição (nomes, tempos, limites, módulos), Logs reais com filtro, Aparência (tema escuro/claro, escala, densidade) |
 
-> ⚠️ O zip original tinha `agent/.env` com chaves do hub. Se ele já foi para o GitHub, **gere novas** (`CC_MASTER_KEY`, `CC_VIEWER_TOKEN`) e remova do histórico (`git rm --cached agent/.env`).
+Estrutura: `pi/` (API Flask, serve `web/`), `web/` (front em ES modules, sem build), `agent/` (agente do PC/notebook), `hub/` (relay Render), `windows_agent/`.
+`GET /api/hud` é a fonte única do front: cada módulo traz `estado` (`online|offline|unconfigured|error`), `visivel` e o `motivo` real.
+
+### Rede (IP real, sem hardcode)
+A Pi e o `agent.py` descobrem sozinhos o IP da LAN, o do Tailscale (100.64.0.0/10), a interface e o gateway (rota padrão) — `GET /api/network/info`. Para forçar: `CC_GATEWAY`, `CC_LAN_IFACE`, `CC_LAN_CIDR`. Se um IP configurado estiver fora da sua sub-rede (ex.: `192.68.3.19` em vez de `192.168.3.19`), *Admin → Diagnóstico* avisa e sugere a correção.
+
+### Luzes (controle verificado)
+Drivers: `tuya_local`, `tuya_cloud` (Smart Life), `smartthings`, `http` (veja `pi/lights.example.json` e `.env.example`). Após cada comando a Pi **relê o estado** até bater (`CC_LIGHTS_VERIFY_S`, padrão 2,5 s); se não bater, retorna erro `nao_confirmado`. Erros viram HTTP: 504 timeout, 502 token inválido/offline/IP inalcançável/não confirmado, 503 não configurado, 404 luz desconhecida. `POST /api/lights/test` lê (sem acionar) e devolve latência e erro exato.
+
+### Periféricos
+Mouse/teclado/headset/relógio só aparecem com fonte real: `POST /api/peripherals/report` (tokens hook/pc/api), `agent/peripherals.json` ou Home Assistant. Dado mais velho que `CC_PERIPH_TTL_S` (300 s) some. Nunca há `0%` inventado.
+
+### Presença
+Mantida a janela de 45 s do pulso da porta. O fallback por falta de ping é configurável: `.env` (`ABSENCE_TIMEOUT_MINUTES`, `STALE_TIMEOUT_MINUTES`) ou *Admin → Exibição* (vale na hora, persiste em `pi/data/settings.json`).
+
+> ⚠️ O zip original tinha `agent/.env` com chaves do hub. Gere novas (`CC_MASTER_KEY`, `CC_VIEWER_TOKEN`) e remova do histórico (`git rm --cached agent/.env`). Esta entrega não o inclui.
 
 ---
 
@@ -148,14 +162,19 @@ Todas exigem `Authorization: Bearer <token>` (exceto `GET /api/health`).
 | `GET/POST /api/vip` · `DELETE /api/vip/<id>` · `POST /api/notificacao` / `clear` | VIP |
 | `POST /rotina/bom-dia` · `POST /rotina/cheguei` · `POST /api/protocolos/<trabalho\|bancada\|boa-noite>` | Rotinas |
 | `POST /api/console/exec` | Console por allowlist |
+| `GET /api/hud` · `GET /api/network/info` · `GET /api/peripherals` · `POST /api/peripherals/report` · `POST /api/lights/test` | Painel / rede / periféricos |
+| `GET/PUT /api/admin/settings` · `POST /api/admin/settings/reset` · `GET /api/admin/diagnostics` · `POST /api/admin/test/<módulo>` · `GET/DELETE /api/admin/logs` | Admin |
 
 **Segurança do código:** tokens por escopo com comparação em tempo constante e bloqueio após falhas; CORS só para origens listadas; `subprocess` **sempre com lista** e `shell=False` (teste automático garante); alvos do NetTools validados (IP/hostname RFC‑1123); console por allowlist; IDs da Dropzone gerados no servidor (sem *path traversal*); uploads temporários vão para o disco (`pi/data/tmp`), não para a RAM; telemetria do PC por lista branca com faixas válidas.
 
 ## 12. Testes
 ```bash
-cd pi && .venv/bin/pip install pytest && .venv/bin/python -m pytest -q     # 46 testes
+cd pi && .venv/bin/python -m pytest -q          # 76 testes (API, luzes, rede, admin, logs, HUD)
+cd agent && python -m pytest -q                 # 22 testes
+cd web && node --test tests/*.test.js           # 15 testes (formatação, layout dinâmico, API, tema, cards)
 ```
-**O que foi e não foi verificado:** os testes cobrem auth/escopos, injeção, allowlist, VIP, Dropzone, honeypot (socket real), telemetria, e o parsing/comandos de OctoPrint e Pi-hole contra servidores **simulados só nos testes**. O HUD foi conferido no Chromium (tablet, S24 paisagem/retrato). **Ainda não rodei contra hardware real**: Pi 3, OBS, PS5, Tuya, Voice Monkey, ADB e Pi-hole/OctoPrint reais. Valide cada um com a aba correspondente; se algum campo da API do Pi-hole v6 ou do protocolo DDP do PS5 divergir da sua versão, o HUD mostrará `OFFLINE` com o motivo em vez de inventar dados.
+**Verificado:** lógica e contratos HTTP com servidores de teste locais; no navegador (Chrome headless) o login, o card do notebook sumindo/voltando, troca de tema persistida, validação do Admin, diagnóstico e logs.
+**NÃO verificado (precisa de hardware/contas reais):** lâmpadas Tuya/SmartThings reais, Voice Monkey, Pi-hole, OctoPrint, PS5, ADB, Home Assistant, agentes reais do PC/notebook, sensor de porta, comportamento do S24 em suspensão profunda. Cada um aparece no Diagnóstico com `ok|error|unconfigured` e o erro exato.
 
-## Legado
-`web/jarvis-voz.html` (HUD por voz), `web/legado.html`, `hub/` (hub no Render) e `agent/` (agente do PC) seguem funcionando como antes.
+## Removido nesta versão
+HUD por voz (`jarvis-voz.html`), `legado.html`, service worker antigo e todo dado simulado/demonstrativo. Rotas de Dropzone/VIP/console/câmeras continuam no backend, mas ainda não têm tela no painel novo.

@@ -28,7 +28,7 @@ class Presence:
         self._timers: dict = {}
         # 1ª execução começa EM_CASA: instalar o recurso não deve disparar o briefing
         self.d = {"estado": EM_CASA, "desde": time.time(), "wifi": None, "wifi_lost_at": None, "window_until": None,
-                  "trigger": None, "last_event": None, "chegada": None, "door_at": None, "seen_at": None}
+                  "trigger": None, "last_event": None, "chegada": None, "door_at": None, "seen_at": None, "door_last": None}
         self._trig = "timeout"
         try:
             saved = json.loads(self.path.read_text(encoding="utf-8"))
@@ -167,7 +167,20 @@ class Presence:
                 self._arrive("porta aberta + ping no celular")
 
     # ------------------------------------------------------------ eventos
+    def reconfigure(self) -> None:
+        """Chamado quando o Admin muda tempos: reaplica timers e a vigilância do celular sem reiniciar a Pi."""
+        with self._lock:
+            self._rearm()
+            if self.cfg.phone_local_ip and self.cfg.stale_timeout_s:
+                self._watch()
+            else:
+                self._cancel("watch")
+        log.info("presença: tempos reaplicados (ausência %d min · sem ping %s · janela da porta %d min · buffer %d s)",
+                 self.cfg.absence_timeout_s // 60, f"{self.cfg.stale_timeout_s // 60} min" if self.cfg.stale_timeout_s else "desligado",
+                 self.cfg.door_window_s // 60, self.cfg.door_buffer_s)
+
     def wifi(self, status: str) -> dict:
+        log.info("presença: webhook de Wi-Fi do celular = %s", status)
         with self._lock:
             if status == "disconnected":
                 self._event("wifi_disconnect")
@@ -198,7 +211,9 @@ class Presence:
         """Pulso: cada chamada é uma abertura, não há estado 'ligado' para desfazer."""
         with self._lock:
             self._event("door_open")
+            self.d["door_last"] = time.time()
             estado, acao = self.d["estado"], "ignorado"
+            log.info("presença: pulso da porta recebido (estado atual %s)", estado)
             if estado == AGUARDANDO_PORTA and time.time() <= (self.d["window_until"] or 0):
                 self._arrive("porta aberta")
                 acao = "chegada_disparada"
@@ -244,4 +259,6 @@ class Presence:
             return {"ok": True, "estado": d["estado"], "desde": d["desde"], "gatilho": d["trigger"], "ultimo_evento": d["last_event"],
                     "wifi": d["wifi"], "use_door_sensor": c.use_door_sensor, "alexa_configurada": bool(c.vm_token and c.vm_device),
                     "ping_configurado": bool(c.phone_local_ip), "visto_em": d["seen_at"], "chegada": d["chegada"],
-                    "ausente_em": lost + c.absence_timeout_s if lost else None, "janela_ate": d["window_until"], **extra}
+                    "ausente_em": lost + c.absence_timeout_s if lost else None, "janela_ate": d["window_until"], "porta_ultimo_pulso": d.get("door_last"),
+                    "tempos": {"ausencia_min": c.absence_timeout_s // 60, "sem_ping_min": c.stale_timeout_s // 60,
+                               "janela_porta_min": c.door_window_s // 60, "buffer_porta_s": c.door_buffer_s}, **extra}

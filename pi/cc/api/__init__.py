@@ -14,6 +14,6 @@ def reply(res: dict, ok_status: int = 200, fail_status: int = 200):
 
 
 def register_all(app: Flask) -> None:
-    from . import console, devices, dropzone, nettools, pc, pihole, presence, printer, routines, security, system, vip
-    for m in (system, pc, devices, printer, pihole, nettools, dropzone, security, vip, routines, console, presence):
+    from . import admin, console, devices, dropzone, nettools, pc, pihole, presence, printer, routines, security, system, vip
+    for m in (system, pc, devices, printer, pihole, nettools, dropzone, security, vip, routines, console, presence, admin):
         app.register_blueprint(m.bp)

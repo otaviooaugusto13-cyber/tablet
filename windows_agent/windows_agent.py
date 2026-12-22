@@ -6,7 +6,7 @@ Nada é inventado: sensor que não existe vai como null e o painel mostra "—".
 
 Uso (PowerShell):
     pip install -r requirements.txt
-    $env:CC_PI_URL="http://192.168.0.20:5055"; $env:CC_PC_TOKEN="<mesmo CC_PC_TOKEN do .env da Pi>"
+    $env:CC_PI_URL="http://IP-DA-PI:5055"; $env:CC_PC_TOKEN="<mesmo CC_PC_TOKEN do .env da Pi>"
     python windows_agent.py
 Opcional: copie .env.example para .env (mesma pasta) em vez de usar variáveis.
 

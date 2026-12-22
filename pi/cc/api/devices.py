@@ -3,6 +3,7 @@ import time
 from flask import Blueprint, jsonify
 
 from ..ctx import get_ctx
+from ..services.lights import http_status as lights_http_status
 from . import body, reply
 
 bp = Blueprint("devices", __name__)
@@ -28,7 +29,11 @@ def ps5_wake():
     return reply(get_ctx().devices.ps5_wake(), fail_status=502)
 
 
-# ---- luzes (Tuya local)
+# ---- luzes (Tuya local / Smart Life / SmartThings / HTTP) — o HTTP só é 200 quando o estado foi CONFIRMADO no aparelho
+def _lights_reply(res: dict):
+    return jsonify(res), lights_http_status(res)
+
+
 @bp.get("/api/lights")
 def lights():
     return jsonify({"ok": True, **get_ctx().lights.status()})
@@ -38,13 +43,25 @@ def lights():
 def lights_toggle():
     b = body()
     on = b.get("on")
-    return reply(get_ctx().lights.toggle(b.get("id", "all"), on if isinstance(on, bool) else None), fail_status=502)
+    res = get_ctx().lights.toggle(b.get("id", "all"), on if isinstance(on, bool) else None)
+    get_ctx().hud.invalidate()
+    return _lights_reply(res)
 
 
 @bp.post("/api/lights/set")
 def lights_set():
     b = body()
-    return reply(get_ctx().lights.set_brightness(str(b.get("id", "")), b.get("brilho")), fail_status=502)
+    res = get_ctx().lights.set_brightness(str(b.get("id", "")), b.get("brilho"))
+    get_ctx().hud.invalidate()
+    return _lights_reply(res)
+
+
+@bp.post("/api/lights/test")
+def lights_test():
+    """Testa a conexão com cada luz (leitura, sem acionar) e devolve latência e o erro exato. 200 sempre que o teste rodou."""
+    lid = body().get("id")
+    res = get_ctx().lights.test(str(lid) if lid else None)
+    return jsonify({"ok": res["status"] == "ok", **res}), (404 if res.get("codigo") == "luz_desconhecida" else 200)
 
 
 # ---- OBS

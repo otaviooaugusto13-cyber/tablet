@@ -54,11 +54,11 @@ Ordem de validação no hub (barato → caro; qualquer falha de identidade devol
 6. JSON estrito (sem NaN/Infinity, tipos e faixas, strings por regex, lista branca de campos, `agent_id` do corpo = o assinado) ·
 7. ingestão idempotente por `(boot_id, seq)` (reenvio após ack perdido não duplica) · 8. resposta com `X-CC-Ack` assinado.
 
-## 4. Painel (`web/js/fleet.js`)
+## 4. Painel (`pi/cc/services/remote.py`)
 
 Consome `/api/v1/stream` com `fetch` + leitor de stream (permite `Authorization`, que o `EventSource` não permite). Watchdog de 35 s
 (o hub dá ping a cada 15 s), reconexão com backoff, polling de 5 s como plano B, e integração com o alerta de borda vermelha do painel.
-Sem hub configurado aparece **DEMO** rotulado. Todo texto vindo do hub passa por `esc()`.
+Sem hub configurado o card de frota não aparece. Todo texto vindo do hub passa por `esc()`.
 
 ## 5. Hardening — 3 pontos críticos
 

@@ -62,16 +62,120 @@ def _clean_name(s: Optional[str]) -> Optional[str]:
 # ----------------------------------------------------------------------------------------------
 # Sistema operacional
 # ----------------------------------------------------------------------------------------------
-def local_ip() -> Optional[str]:
-    """IP de saída da máquina (UDP connect não envia nada)."""
+_TS_NET = ipaddress.ip_network("100.64.0.0/10")
+
+
+def _udp_ip(target: str) -> Optional[str]:
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     try:
-        s.connect(("8.8.8.8", 80))
+        s.connect((target, 80))
         return s.getsockname()[0]
     except OSError:
         return None
     finally:
         s.close()
+
+
+def is_tailscale_ip(ip: str) -> bool:
+    try:
+        return ipaddress.ip_address(ip) in _TS_NET
+    except ValueError:
+        return False
+
+
+def local_ip() -> Optional[str]:
+    """IP LAN real. Rota para a internet (UDP connect não envia nada); se ela sair pelo Tailscale (exit node),
+    pega o IPv4 privado de uma interface ativa; por fim tenta a rota até o gateway."""
+    ip = _udp_ip("8.8.8.8")
+    if ip and not is_tailscale_ip(ip):
+        return ip
+    try:
+        stats = psutil.net_if_stats()
+        for name, addrs in psutil.net_if_addrs().items():
+            if not stats.get(name) or not stats[name].isup or name.lower().startswith(("lo", "docker", "veth", "br-", "tailscale", "vethernet")):
+                continue
+            for a in addrs:
+                if a.family == socket.AF_INET:
+                    addr = ipaddress.ip_address(a.address)
+                    if addr.is_private and not addr.is_loopback and not addr.is_link_local and addr not in _TS_NET:
+                        return a.address
+    except Exception:
+        pass
+    return None
+
+
+def tailscale_ip() -> Optional[str]:
+    try:
+        for addrs in psutil.net_if_addrs().values():
+            for a in addrs:
+                if a.family == socket.AF_INET and is_tailscale_ip(a.address):
+                    return a.address
+    except Exception:
+        pass
+    return None
+
+
+# ---- gateway: SEMPRE detectado pela rota padrão (parsers puros, testáveis com saídas de exemplo)
+def parse_proc_route(text: str) -> Optional[str]:
+    best = None
+    for line in (text or "").splitlines()[1:]:
+        f = line.split()
+        if len(f) >= 8 and f[1] == "00000000":
+            try:
+                flags, metric, gw = int(f[3], 16), int(f[6]), socket.inet_ntoa(bytes.fromhex(f[2])[::-1])
+            except (ValueError, OSError):
+                continue
+            if flags & 3 == 3 and gw != "0.0.0.0" and (best is None or metric < best[0]):
+                best = (metric, gw)
+    return best[1] if best else None
+
+
+def parse_windows_route(out: str) -> Optional[str]:
+    """`route print -4 0.0.0.0`: linhas 'Destino Máscara Gateway Interface Métrica' (menor métrica vence)."""
+    best = None
+    for line in (out or "").splitlines():
+        m = re.match(r"\s*0\.0\.0\.0\s+0\.0\.0\.0\s+(\d+\.\d+\.\d+\.\d+)\s+\d+\.\d+\.\d+\.\d+\s+(\d+)", line)
+        if m and (best is None or int(m.group(2)) < best[0]):
+            best = (int(m.group(2)), m.group(1))
+    return best[1] if best else None
+
+
+def parse_macos_route(out: str) -> Optional[str]:
+    m = re.search(r"gateway:\s*(\d+\.\d+\.\d+\.\d+)", out or "")
+    return m.group(1) if m else None
+
+
+def default_gateway() -> Optional[str]:
+    system = platform.system()
+    try:
+        if system == "Linux":
+            try:
+                with open("/proc/net/route", encoding="utf-8") as f:
+                    gw = parse_proc_route(f.read())
+                if gw:
+                    return gw
+            except OSError:
+                pass
+        elif system == "Windows":
+            out = subprocess.run(["route", "print", "-4", "0.0.0.0"], capture_output=True, text=True, timeout=5).stdout
+            return parse_windows_route(out)
+        elif system == "Darwin":
+            out = subprocess.run(["route", "-n", "get", "default"], capture_output=True, text=True, timeout=5).stdout
+            return parse_macos_route(out)
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return None
+
+
+def resolve_gateway() -> Optional[str]:
+    """CC_GATEWAY (se definido) > rota padrão do sistema. Nunca um IP fixo no código."""
+    return os.environ.get("CC_GATEWAY", "").strip() or default_gateway()
+
+
+def net_info() -> dict:
+    ip, net, mac = local_network()
+    return {"lan": {"ip": ip, "cidr": str(net) if net else None, "mac": mac}, "tailscale": tailscale_ip(),
+            "gateway": resolve_gateway(), "hostname": socket.gethostname()}
 
 
 def local_network() -> Tuple[Optional[str], Optional[ipaddress.IPv4Network], Optional[str]]:
@@ -180,7 +284,7 @@ def probe(ip: str) -> Tuple[Optional[float], Optional[str]]:
 class NetScanner:
     def __init__(self, gateway: str = "", aliases_file: str = "", interval_s: float = 15.0,
                  on_arp: Optional[Callable[[list], None]] = None):
-        self.gateway = gateway
+        self.gateway = gateway or ""
         self.aliases_file = aliases_file
         self.interval_s = max(5.0, interval_s)
         self.on_arp = on_arp
@@ -352,7 +456,7 @@ def get_scanner(gateway: Optional[str] = None, aliases_file: Optional[str] = Non
         if _singleton is None:
             here = os.path.dirname(os.path.abspath(__file__))
             _singleton = NetScanner(
-                gateway=gateway if gateway is not None else os.environ.get("CC_GATEWAY", "192.168.0.1"),
+                gateway=gateway if gateway is not None else (resolve_gateway() or ""),
                 aliases_file=aliases_file if aliases_file is not None else os.path.join(here, "devices.json"),
                 interval_s=float(os.environ.get("CC_NET_INTERVAL", "15") or 15),
                 on_arp=on_arp)

@@ -1,0 +1,5 @@
+{
+  "dispositivos": [
+    {"nome": "Mouse", "tipo": "mouse", "bateria": 80, "carregando": false, "conexao": "bluetooth"}
+  ]
+}

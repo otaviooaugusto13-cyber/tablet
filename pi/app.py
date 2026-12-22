@@ -22,6 +22,7 @@ from cc.config import BASE, Config, ConfigError, load_dotenv
 from cc.ctx import Ctx
 from cc.db import DB
 from cc.services import alexa, devices, lights, obs, pc, pihole, printer, routines, security, tablet, vip, weather
+from cc.services import diagnostics, events as events_mod, hud as hud_mod, peripherals as periph_mod, remote, settings as settings_mod
 from cc.services.dropzone import Drop
 from cc.services.presence import Presence
 
@@ -41,6 +42,9 @@ def create_app(env=None, start_background: bool = True) -> Flask:
         f.unlink(missing_ok=True)
     tempfile.tempdir = str(tmp)
 
+    evlog = events_mod.EventLog(cfg.data_dir / "events.jsonl", cfg.log_max)
+    events_mod.attach(evlog)
+
     app = Flask(__name__, static_folder=None)
     app.config["MAX_CONTENT_LENGTH"] = (cfg.drop_max_mb + 1) * 1024 * 1024
     init_auth(app, cfg)
@@ -50,7 +54,21 @@ def create_app(env=None, start_background: bool = True) -> Flask:
     ctx = Ctx(cfg=cfg, db=db, pc=pc.PCService(cfg), devices=devices.Devices(cfg), lights=lights.Lights(cfg),
               printer=printer.Printer(cfg), pihole=pihole.PiHole(cfg), tablet=tablet.Tablet(cfg), obs=obs.OBS(cfg),
               alexa=alexa.Alexa(cfg), weather=weather.Weather(cfg), drop=Drop(cfg, db), vip=vip.VIP(db, cfg.vip_ttl_h), security=sec)
+    ctx.events = evlog
+
+    def _settings_changed(keys: set) -> None:
+        if ctx.hud:
+            ctx.hud.invalidate()
+        if ctx.machines:
+            ctx.machines._cache.clear()
+        if ctx.presence and keys & {"absence_timeout_min", "stale_timeout_min", "door_window_min", "door_buffer_s"}:
+            ctx.presence.reconfigure()
+    ctx.settings = settings_mod.Settings(cfg, on_change=_settings_changed)     # ANTES da presença: ela já nasce com os tempos salvos
     ctx.presence = Presence(cfg, on_arrive=lambda: routines.rotina_cheguei(ctx))
+    ctx.machines = remote.Machines(cfg, ctx.pc, ctx.devices)
+    ctx.peripherals = periph_mod.Peripherals(cfg)
+    ctx.hud = hud_mod.Hud(ctx)
+    ctx.diag = diagnostics.Diagnostics(ctx)
     app.extensions["cc"] = ctx
     register_all(app)
 

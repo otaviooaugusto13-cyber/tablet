@@ -294,7 +294,7 @@ def normalize(raw):
         raise ValueError("Informe o nome do aparelho")
     ip = _clean(raw.get("ip"), 15)
     if ip and not _valid_ip(ip):
-        raise ValueError("IP inválido (ex.: 192.168.0.25)")
+        raise ValueError("IP inválido (ex.: 192.168.3.25)")
     cat = _clean(raw.get("categoria"), 20) or "outro"
     if cat not in CATEGORIAS:
         raise ValueError("Categoria inválida")

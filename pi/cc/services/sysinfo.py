@@ -131,4 +131,5 @@ def status() -> dict:
         "disco": {"total_gb": round(disk.total / 1e9, 1), "usado_gb": round(disk.used / 1e9, 1), "percent": disk_pct},
         "temp_c": temp, "uptime_s": int(float(up.split()[0])) if up else None,
         "energia": th, "processo_rss_mb": rss, "ips": netutil.local_ips(), "alertas": alertas,
+        "rede": netutil.net_info(),
     }

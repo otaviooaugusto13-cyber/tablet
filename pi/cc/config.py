@@ -110,8 +110,56 @@ class Config:
         self.ps5_wake_cmd = g("CC_PS5_WAKE_CMD")          # comando completo do ps5-wake (vem do .env, nunca da requisição)
         self.switch_ip = g("CC_SWITCH_IP")
         self.notebook_ip = g("CC_NOTEBOOK_IP")
-        self.notebook_name = g("CC_NOTEBOOK_NAME", "Notebook Dell")
+        self.notebook_name = g("CC_NOTEBOOK_NAME", "Notebook")
+        self.pc_name = g("CC_PC_NAME", "PC Principal")
         self.lights_file = Path(g("CC_LIGHTS_FILE") or (self.data_dir / "lights.json"))
+
+        # ---- Fontes reais de telemetria (agent.py rodando no PC/notebook e/ou hub). Sem URL = sem essa fonte.
+        self.pc_agent_url = g("CC_PC_AGENT_URL").rstrip("/")
+        self.pc_agent_token = g("CC_PC_AGENT_TOKEN")
+        self.notebook_agent_url = g("CC_NOTEBOOK_AGENT_URL").rstrip("/")
+        self.notebook_agent_token = g("CC_NOTEBOOK_AGENT_TOKEN")
+        self.hub_url = g("CC_HUB_URL").rstrip("/")
+        self.hub_viewer_token = g("CC_HUB_VIEWER_TOKEN")
+        self.hub_pc_agent = g("CC_HUB_PC_AGENT", "pc-principal")
+        self.hub_notebook_agent = g("CC_HUB_NOTEBOOK_AGENT", "notebook")
+
+        # ---- Luzes: Tuya nuvem (Smart Life) e SmartThings (por luz, em lights.json: "driver")
+        self.tuya_id = g("CC_TUYA_ID")
+        self.tuya_secret = g("CC_TUYA_SECRET")
+        self.tuya_url = g("CC_TUYA_URL") or {"us": "https://openapi.tuyaus.com", "ueaz": "https://openapi-ueaz.tuyaus.com",
+                                            "eu": "https://openapi.tuyaeu.com", "cn": "https://openapi.tuyacn.com",
+                                            "in": "https://openapi.tuyain.com"}.get(g("CC_TUYA_REGION", "us").lower(), "https://openapi.tuyaus.com")
+        self.smartthings_token = g("CC_SMARTTHINGS_TOKEN")
+        self.smartthings_url = g("CC_SMARTTHINGS_URL", "https://api.smartthings.com/v1").rstrip("/")
+        self.lights_verify_s = f("CC_LIGHTS_VERIFY_S", 2.5)
+
+        # ---- Periféricos (só aparecem com fonte real): POST /api/peripherals/report, agent.py e/ou Home Assistant
+        self.periph_ttl_s = i("CC_PERIPH_TTL_S", 300, 30, 86400)
+        self.ha_url = g("CC_HA_URL").rstrip("/")
+        self.ha_token = g("CC_HA_TOKEN")
+        self.ha_entities = []                                  # formato: entity_id|Nome|tipo  (tipo: mouse, teclado, fone, relogio, celular, outro)
+        for item in _csv(g("CC_HA_ENTITIES")):
+            parts = item.split("|")
+            if len(parts) < 2 or not parts[0]:
+                raise ConfigError(f"CC_HA_ENTITIES inválido em '{item}' (use entity_id|Nome|tipo)")
+            self.ha_entities.append({"entity": parts[0], "nome": parts[1], "tipo": parts[2] if len(parts) > 2 else "outro"})
+
+        # ---- Rede: sobrescritas opcionais (o padrão é DETECTAR pela rota padrão do sistema)
+        self.gateway_override = g("CC_GATEWAY")
+        self.lan_iface = g("CC_LAN_IFACE")
+
+        # ---- Limites de alerta e aparência (editáveis em runtime pelo Admin)
+        self.alert_cpu_temp = i("CC_ALERT_CPU_TEMP", 85, 40, 120)
+        self.alert_gpu_temp = i("CC_ALERT_GPU_TEMP", 85, 40, 120)
+        self.alert_ram = i("CC_ALERT_RAM", 90, 50, 100)
+        self.alert_disk = i("CC_ALERT_DISK", 90, 50, 100)
+        self.alert_pi_temp = i("CC_ALERT_PI_TEMP", 75, 40, 100)
+        self.theme_default = g("CC_THEME_DEFAULT", "dark").lower()
+        if self.theme_default not in ("dark", "light"):
+            raise ConfigError("CC_THEME_DEFAULT deve ser dark ou light")
+        self.modules_off = set(_csv(g("CC_MODULES_OFF")))      # módulos escondidos do HUD (ids: pc, notebook, luzes, ...)
+        self.log_max = i("CC_LOG_MAX", 500, 50, 5000)
 
         # ---- OBS (WebSocket v5, roda no PC)
         self.obs_host = g("CC_OBS_HOST") or self.pc_ip
@@ -194,6 +242,9 @@ class Config:
             "obs": bool(self.obs_host and self.obs_password),
             "octoprint": bool(self.octo_key), "pihole": bool(self.pihole_password),
             "alexa": bool(self.vm_token and self.vm_device), "tablet_adb": bool(self.adb_target),
+            "pc_agent": bool(self.pc_agent_url), "notebook_agent": bool(self.notebook_agent_url), "hub": bool(self.hub_url),
+            "tuya_cloud": bool(self.tuya_id and self.tuya_secret), "smartthings": bool(self.smartthings_token),
+            "home_assistant": bool(self.ha_url and self.ha_token and self.ha_entities),
             "honeypot": self.honeypot_on, "dropzone_guest": bool(self.tokens["drop"]),
         }
 

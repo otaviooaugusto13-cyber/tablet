@@ -29,7 +29,7 @@ services:
     runtime: static
     staticPublishPath: ./web
     headers:
-      - path: /sw.js
+      - path: /index.html
         name: Cache-Control
         value: no-cache
       - path: /manifest.json
