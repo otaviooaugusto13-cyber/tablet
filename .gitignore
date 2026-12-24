@@ -1,0 +1,10 @@
+.env
+*.env
+!.env.example
+.venv/
+__pycache__/
+*.log
+*.log.*
+agent/.telemetry_buffer.json
+agent/.token
+agent/.state.json
