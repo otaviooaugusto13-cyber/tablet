@@ -157,7 +157,8 @@ def default_gateway() -> Optional[str]:
             except OSError:
                 pass
         elif system == "Windows":
-            out = subprocess.run(["route", "print", "-4", "0.0.0.0"], capture_output=True, text=True, timeout=5).stdout
+            out = subprocess.run(["route", "print", "-4", "0.0.0.0"], capture_output=True, text=True, timeout=5,
+                                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
             return parse_windows_route(out)
         elif system == "Darwin":
             out = subprocess.run(["route", "-n", "get", "default"], capture_output=True, text=True, timeout=5).stdout

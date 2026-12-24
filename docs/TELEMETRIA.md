@@ -1,5 +1,42 @@
 # Telemetria e Saúde Zero-Trust (aba **Frota**)
 
+## Passo a passo (Render)
+
+**1. Gerar as chaves** (no PC, na pasta do repo, PowerShell). Copie os valores de Environment do hub no Render. Nada é gravado em arquivo.
+
+```powershell
+cd hub
+$env:CC_MASTER_KEY = Read-Host "CC_MASTER_KEY"
+$env:CC_VIEWER_TOKEN = Read-Host "CC_VIEWER_TOKEN"
+python -m cc_hub enroll pc-principal --epoch 2
+python -m cc_hub enroll notebook
+Remove-Item Env:CC_MASTER_KEY, Env:CC_VIEWER_TOKEN
+cd ..
+```
+
+O `enroll` só **calcula** a chave; quem registra o agente é `CC_AGENTS` no Render. A época do `enroll` precisa ser igual à de lá
+(`pc-principal@2` ⇔ `--epoch 2`). Use só a linha `CC_AGENT_KEY` de cada saída.
+
+**2. Render** (Environment do hub): `CC_AGENTS=pc-principal@2:PC Principal,notebook:Notebook`
+
+**3. Windows (pc-principal):** `powershell -ExecutionPolicy Bypass -File agent\install-windows.ps1`
+(se der "Acesso negado", abra o PowerShell como administrador com o mesmo usuário).
+
+**4. Ubuntu/Kali (notebook):** `sudo apt install -y git python3-venv` e `bash agent/install-linux.sh`
+
+**5. Validar:** em até 1 minuto os cards **PC Principal** e **Notebook** mostram CPU/RAM/disco na Visão Geral.
+Sem heartbeat por 45 s o card vira **Offline** com o tempo do último envio.
+Logs: `Get-Content agent\telemetry.log -Tail 20` (Windows) ou `journalctl --user -u cc-telemetry -n 20` (Linux).
+Procure `hub_connected`; `"kind":"auth"` = chave/época diferente do Render ou relógio errado.
+
+**6. Raspberry Pi 3 (quando entrar):** `enroll raspberry`, acrescente `,raspberry:Raspberry Pi` em `CC_AGENTS` e rode na Pi
+`bash agent/install-linux.sh raspberry` (antes: `sudo apt install -y git python3-venv python3-dev build-essential`).
+
+**O que é enviado:** CPU, RAM, disco, uptime, latência até o hub e lista de dispositivos da LAN (`CC_NET_SCAN=off` desliga).
+Não há medição de tráfego (download/upload).
+
+**Testes:** `cd hub` e `python -m unittest discover -s tests -v`
+
 ## 1. Arquitetura
 
 ```
@@ -72,17 +109,6 @@ Sem hub configurado o card de frota não aparece. Todo texto vindo do hub passa 
    ao front-end); CORS só para a origem do painel; hub sem `/static`, sem rota que revele a frota sem token, corpo ≤64 KB; agente roda
    como usuário comum, só saída. Próximo passo se o risco subir: mTLS com certificados por agente (Caddy/Cloudflare) e/ou Ed25519
    no lugar de HMAC (um vazamento do hub não exporia as chaves dos agentes).
-
-## Implantação rápida
-
-```bash
-cd hub && pip install -r requirements.txt
-python -m cc_hub gen-secrets                     # CC_MASTER_KEY e CC_VIEWER_TOKEN  (hub/.env ou variáveis do Render)
-python -m cc_hub enroll pc-principal --name "PC Principal"   # imprime CC_AGENT_ID e CC_AGENT_KEY p/ o agent/.env
-python -m cc_hub run                             # local;  produção: gunicorn (veja render.yaml)
-python -m unittest discover -s tests -v          # 21 testes
-```
-No painel: ⚙ → **Hub de telemetria** → URL do hub + `CC_VIEWER_TOKEN`.
 
 ## Limites conhecidos
 

@@ -251,11 +251,15 @@ class HubTest(unittest.TestCase):
         for p in ("/api/pi/status", "/api/hud", "/api/config", "/api/lights"):
             self.assertEqual(self.c.get(p).status_code, 401, p)
             self.assertEqual(self.viewer(p).status_code, 200, p)
-        self.assertFalse(self.viewer("/api/hud").get_json()["modulos"]["pc"]["visivel"])
+        pc = self.viewer("/api/hud").get_json()["modulos"]["pc"]
+        self.assertEqual((pc["estado"], pc["dados"], pc["ultimo_s"]), ("unconfigured", None, None))
         self.post(envelope([sample(cpu=33.0)]))
         pc = self.viewer("/api/hud").get_json()["modulos"]["pc"]
         self.assertTrue(pc["visivel"])
         self.assertEqual(pc["dados"]["cpu"]["percent"], 33.0)
+        self.clock.t += 120
+        pc = self.viewer("/api/hud").get_json()["modulos"]["pc"]
+        self.assertEqual((pc["estado"], pc["visivel"], pc["dados"], pc["ultimo_s"]), ("offline", True, None, 120.0))
 
     def test_health_nao_vaza_frota(self):
         self.assertEqual(self.c.get("/api/v1/health").get_json(), {"ok": True})

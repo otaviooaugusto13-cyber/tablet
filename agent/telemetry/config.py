@@ -23,7 +23,7 @@ class ConfigError(RuntimeError):
 
 def load_dotenv(path: str = os.path.join(HERE, ".env")) -> None:
     try:
-        with open(path, encoding="utf-8") as f:
+        with open(path, encoding="utf-8-sig") as f:   # -sig: aceita .env salvo com BOM no Windows
             for line in f:
                 line = line.strip()
                 if line and not line.startswith("#") and "=" in line:

@@ -12,6 +12,10 @@ function machine(id, mod, lim) {
   const nome = esc(mod.nome || TITLES[id]);
   const origin = `<span class="badge blue">${esc(mod.origem)}</span>`;
   const title = `<h2>${nome}<span class="grow"></span>${origin}</h2>`;
+  if (mod.origem === "hub" && !d) {       // sem heartbeat recente: nunca mostrar números nem "Ligado"
+    const visto = isNum(mod.ultimo_s);
+    return `${title}<div class="mid">${visto ? "Offline" : "Aguardando agente"}</div><div class="sub">${visto ? `último heartbeat há ${duration(mod.ultimo_s)}` : "nenhum heartbeat recebido desde que o hub iniciou"}</div>`;
+  }
   if (!d) {
     return `${title}<div class="mid">Ligado</div><div class="sub">${isNum(mod.ms) ? `ping ${num(mod.ms, 0, " ms")}` : "responde na rede"} · ${esc(mod.obs || "sem métricas")}</div>`;
   }
@@ -124,9 +128,9 @@ export function buildCard(id, ctx) {
   const mod = (ctx.local && ctx.local[id]) || ctx.hud.modulos[id];
   const lim = ctx.hud.limites || { ram: 90, disco: 90, pi_temp: 75 };
   const nomes = ctx.hud.nomes || {};
-  const html = id === "pc" || id === "notebook" ? machine(id, mod, lim) : FN[id](mod, nomes, lim);
+  const html = id === "pc" || id === "notebook" || mod.origem === "hub" ? machine(id, mod, lim) : FN[id](mod, nomes, lim);
   const d = mod.dados || {};
-  const alert = (id === "pi" && isNum(d.temp_c) && d.temp_c >= lim.pi_temp) || (id === "rede" && d.alertas_seguranca > 0)
+  const alert = (mod.origem !== "hub" && id === "pi" && isNum(d.temp_c) && d.temp_c >= lim.pi_temp) || (id === "rede" && d.alertas_seguranca > 0)
     || ((id === "pc" || id === "notebook") && isNum(((d.cpu || {}).temp_c)) && d.cpu.temp_c >= (ctx.hud.limites || {}).cpu_temp);
   return { html, size: SIZE[id], alert };
 }

@@ -8,19 +8,20 @@ from __future__ import annotations
 from flask import Flask, jsonify
 
 # id do agente em CC_AGENTS -> card do painel
-CARDS = {"pc-principal": "pc", "notebook": "notebook"}
+CARDS = {"pc-principal": "pc", "notebook": "notebook", "raspberry": "pi"}   # "raspberry" só aparece se estiver em CC_AGENTS
 SEM_LUZES = "o hub não controla luzes; isso exige a API da Raspberry Pi"
 
 
 def _module(agent: dict) -> dict:
     status, m = agent["status"], agent["metrics"]
-    base = {"nome": agent["name"], "origem": "hub", "escondido": False, "dados": None, "motivo": None}
+    base = {"nome": agent["name"], "origem": "hub", "escondido": False, "visivel": True,
+            "dados": None, "motivo": None, "ultimo_s": agent["age_s"]}
     if status in ("online", "degraded") and m:
         dados = {"cpu": {"percent": m["cpu"]}, "ram": {"percent": m["ram"]}, "disco": {"percent": m["disk"]},
                  "uptime_s": m["uptime_s"], "host": (agent["host"] or {}).get("hostname")}
-        return {**base, "estado": "online", "visivel": True, "dados": dados}
+        return {**base, "estado": "online", "dados": dados}
     motivo = "; ".join(r["msg"] for r in agent["reasons"]) or "sem dados"
-    return {**base, "estado": "unconfigured" if status == "pending" else "offline", "visivel": False, "motivo": motivo}
+    return {**base, "estado": "unconfigured" if status == "pending" else "offline", "motivo": motivo}
 
 
 def build_hud(snapshot: dict, cfg) -> dict:

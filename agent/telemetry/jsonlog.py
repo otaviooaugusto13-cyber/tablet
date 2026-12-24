@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import sys
 import time
+from logging.handlers import RotatingFileHandler
 
 
 class JsonFormatter(logging.Formatter):
@@ -26,7 +28,10 @@ class JsonFormatter(logging.Formatter):
 def setup_logging(level: str = "INFO") -> logging.Logger:
     lg = logging.getLogger("cc-agent")
     if not lg.handlers:
-        h = logging.StreamHandler(sys.stdout)
+        path = os.environ.get("CC_LOG_FILE", "")
+        if not path and sys.stdout is None:        # pythonw (tarefa agendada) não tem console
+            path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "telemetry.log")
+        h = RotatingFileHandler(path, maxBytes=1_000_000, backupCount=2, encoding="utf-8") if path else logging.StreamHandler(sys.stdout)
         h.setFormatter(JsonFormatter())
         lg.addHandler(h)
         lg.propagate = False
