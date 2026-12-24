@@ -238,6 +238,25 @@ class HubTest(unittest.TestCase):
         self.assertEqual(ok.headers.get("Access-Control-Allow-Origin"), "https://painel.example")
         self.assertIsNone(bad.headers.get("Access-Control-Allow-Origin"))
 
+    def test_preflight_sem_token(self):
+        for p in ("/api/health", "/api/pi/status", "/api/hud", "/api/config", "/api/lights", "/api/lights/set"):
+            r = self.c.options(p, headers={"Origin": "https://painel.example", "Access-Control-Request-Method": "POST",
+                                           "Access-Control-Request-Headers": "authorization,content-type"})
+            self.assertEqual(r.status_code, 204, p)
+            self.assertEqual(r.headers["Access-Control-Allow-Origin"], "https://painel.example")
+            self.assertIn("POST", r.headers["Access-Control-Allow-Methods"])
+            self.assertIn("Authorization", r.headers["Access-Control-Allow-Headers"])
+
+    def test_rotas_do_painel(self):
+        for p in ("/api/pi/status", "/api/hud", "/api/config", "/api/lights"):
+            self.assertEqual(self.c.get(p).status_code, 401, p)
+            self.assertEqual(self.viewer(p).status_code, 200, p)
+        self.assertFalse(self.viewer("/api/hud").get_json()["modulos"]["pc"]["visivel"])
+        self.post(envelope([sample(cpu=33.0)]))
+        pc = self.viewer("/api/hud").get_json()["modulos"]["pc"]
+        self.assertTrue(pc["visivel"])
+        self.assertEqual(pc["dados"]["cpu"]["percent"], 33.0)
+
     def test_health_nao_vaza_frota(self):
         self.assertEqual(self.c.get("/api/v1/health").get_json(), {"ok": True})
 

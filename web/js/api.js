@@ -3,16 +3,24 @@ const LS = { base: "cc.api.base", token: "cc.api.token" };
 const read = (k) => { try { return localStorage.getItem(k) || ""; } catch { return ""; } };
 const write = (k, v) => { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch { /* storage bloqueado */ } };
 
+/** "host.com" vira "https://host.com" (sem esquema o fetch cairia no próprio site); remove /api... colado no fim. */
+export function normalizeBase(v) {
+  let s = (v || "").trim().replace(/\/+$/, "").replace(/\/api(\/v1)?(\/health)?$/i, "");
+  if (s && !/^https?:\/\//i.test(s)) s = (/^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|[^/:]+\.local\b)/i.test(s) ? "http://" : "https://") + s;
+  return s;
+}
+
 export const conn = {
-  get base() { return (read(LS.base) || (typeof location !== "undefined" && location.protocol.startsWith("http") ? location.origin : "")).replace(/\/+$/, ""); },
+  get saved() { return normalizeBase(read(LS.base)); },
+  get base() { return (this.saved || (typeof location !== "undefined" && location.protocol.startsWith("http") ? location.origin : "")).replace(/\/+$/, ""); },
   get token() { return read(LS.token); },
-  save(base, token) { write(LS.base, (base || "").trim().replace(/\/+$/, "")); write(LS.token, (token || "").trim()); },
+  save(base, token) { write(LS.base, normalizeBase(base)); write(LS.token, (token || "").trim()); },
   clear() { write(LS.token, ""); },
 };
 
 export function describeHttp(status, data) {
   const msg = data && (data.erro || data.error || data.detalhe);
-  if (status === 0) return msg || "sem conexão com a Pi";
+  if (status === 0) return msg || "sem conexão com o servidor";
   if (status === 401) return "token recusado (401) — confira em Admin → Conexão";
   if (status === 403) return "este token não tem permissão para isso (403)";
   return msg ? String(msg) : `HTTP ${status}`;
@@ -34,7 +42,7 @@ export async function request(method, path, body, { timeout = 8000, fetchImpl = 
     return { ok: r.ok && !(data && data.ok === false), status: r.status, data, ms, error: r.ok && !(data && data.ok === false) ? null : describeHttp(r.status, data) };
   } catch (e) {
     const ms = Math.round((globalThis.performance || Date).now() - t0);
-    return { ok: false, status: 0, data: null, ms, error: e && e.name === "AbortError" ? `a Pi não respondeu em ${Math.round(timeout / 1000)} s` : "sem conexão com a Pi (rede, URL ou servidor parado)" };
+    return { ok: false, status: 0, data: null, ms, error: e && e.name === "AbortError" ? `a Pi não respondeu em ${Math.round(timeout / 1000)} s` : "sem conexão com o servidor (rede, URL ou servidor parado)" };
   } finally { if (timer) clearTimeout(timer); }
 }
 export const api = {

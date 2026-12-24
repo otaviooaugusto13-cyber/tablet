@@ -2,7 +2,7 @@ import { api, conn, latencyTest } from "../api.js";
 import { $, $$, toast, confirmModal, busy } from "../dom.js";
 import { esc, isNum, hms } from "../format.js";
 import * as theme from "../theme.js";
-import { state, refresh } from "../store.js";
+import { state, refresh, isHub, HUB_NOTICE } from "../store.js";
 import { hiddenModules, TITLES } from "../layout.js";
 
 export const ctl = { prefs: theme.load(), sub: "conexao", onTheme: () => {} };
@@ -14,6 +14,7 @@ export async function show(sub) {
   if (sub) ctl.sub = sub;
   clearInterval(S.logTimer);
   render();
+  if (isHub()) return;                       // /api/admin/* só existe na Pi
   if (ctl.sub === "diag" && !S.diag) await runAll();
   if (ctl.sub === "exibicao") await loadSettings();
   if (ctl.sub === "logs") { await loadLogs(); S.logTimer = setInterval(() => { if (!document.hidden) loadLogs(); }, 5000); }
@@ -83,10 +84,16 @@ function pLook() {
     <div class="field">Efeitos${set("fx", [["glass", "Vidro"], ["lite", "Leve"]])}<span class="hint">“Leve” desliga o blur (tablets mais fracos).</span></div></div></div>`;
 }
 
+function hubHidden() {
+  const rows = hiddenModules(state.hud, state.local).map((h) => `<div class="item"><div class="grow"><div class="title">${esc(h.titulo)}</div><div class="sub">${esc(h.motivo)}</div></div></div>`).join("");
+  return rows ? `<div class="card"><h2>Fora do painel principal</h2><div class="list">${rows}</div></div>` : "";
+}
+
 export function render() {
   const root = $("#v-admin");
   if (!root) return;
-  const body = { conexao: pConn, diag: pDiag, exibicao: pSettings, logs: pLogs, aparencia: pLook }[ctl.sub]();
+  const piOnly = isHub() && ["diag", "exibicao", "logs"].includes(ctl.sub);
+  const body = piOnly ? HUB_NOTICE + (ctl.sub === "diag" ? hubHidden() : "") : { conexao: pConn, diag: pDiag, exibicao: pSettings, logs: pLogs, aparencia: pLook }[ctl.sub]();
   root.innerHTML = `<div class="tabs-sub">${SUBS.map(([k, l]) => `<button class="chip" data-act="admin-sub" data-sub="${k}" aria-pressed="${ctl.sub === k}">${l}</button>`).join("")}</div>${body}`;
 }
 

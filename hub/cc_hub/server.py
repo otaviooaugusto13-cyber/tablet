@@ -26,6 +26,7 @@ from . import crypto
 from .broker import Broker
 from .config import Settings, load_settings
 from .fleet import FleetStore, SecurityLog
+from .panel import register_panel
 from .schema import ID_RE, SchemaError, validate_envelope
 
 log = logging.getLogger("cc_hub")
@@ -104,6 +105,12 @@ def create_app(settings: Optional[Settings] = None, start_ticker: bool = True,
     app.extensions["cc"] = {"cfg": cfg, "fleet": fleet, "security": security, "broker": broker}
 
     # ------------------------------------------------------------------ cabeçalhos / CORS
+    @app.before_request
+    def _preflight() -> Optional[Response]:
+        # O navegador nunca envia token no preflight: responde 204 antes de rota/autenticação.
+        # A liberação em si vem dos cabeçalhos de _headers, só para origens de CC_ALLOWED_ORIGINS.
+        return Response(status=204) if request.method == "OPTIONS" else None
+
     @app.after_request
     def _headers(r: Response) -> Response:
         r.headers["Cache-Control"] = "no-store"
@@ -116,8 +123,8 @@ def create_app(settings: Optional[Settings] = None, start_ticker: bool = True,
         if origin and origin in cfg.allowed_origins:
             r.headers["Access-Control-Allow-Origin"] = origin
             r.headers["Vary"] = "Origin"
-            r.headers["Access-Control-Allow-Headers"] = "Authorization, Content-Type"
-            r.headers["Access-Control-Allow-Methods"] = "GET, OPTIONS"
+            r.headers["Access-Control-Allow-Headers"] = "Authorization, Content-Type, X-API-Key, X-CC-Token"
+            r.headers["Access-Control-Allow-Methods"] = "GET, POST, PUT, PATCH, DELETE, OPTIONS"
             r.headers["Access-Control-Max-Age"] = "600"
         return r
 
@@ -267,6 +274,8 @@ def create_app(settings: Optional[Settings] = None, start_ticker: bool = True,
         resp.headers["X-Accel-Buffering"] = "no"                 # nginx/Render: não segurar o stream em buffer
         resp.headers["Cache-Control"] = "no-store"
         return resp
+
+    register_panel(app, cfg, fleet, _viewer_gate)
 
     # ------------------------------------------------------------------ relógio da frota
     if start_ticker:
